@@ -896,7 +896,7 @@ final class TvCuratedHome {
         return arr;
     }
 
-    private static String httpGet(String urlStr, String referer) {
+    static String httpGet(String urlStr, String referer) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();

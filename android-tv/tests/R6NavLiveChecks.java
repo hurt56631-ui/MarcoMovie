@@ -992,7 +992,40 @@ public final class R6NavLiveChecks {
         return new String(bos.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    private static void testUserListData() {
+        List<TvUserListData.ListInfo> lists = TvUserListData.parseDiscovery(
+                "{\"data\":[{\"items\":["
+                        + "{\"type\":\"playlist\",\"id\":\"12345\",\"title\":\"悬疑精选\",\"items_count\":28},"
+                        + "{\"type\":\"collection\",\"id\":\"movie_top250\",\"title\":\"官方榜单\"},"
+                        + "{\"type\":\"playlist\",\"id\":\"12345\",\"title\":\"重复豆列\"}]}]}");
+        check(lists.size() == 1 && "12345".equals(lists.get(0).id)
+                        && lists.get(0).count == 28,
+                "User list discovery excludes official charts and duplicate lists");
+        check("11324".equals(TvUserListData.listId("https://www.douban.com/doulist/11324/?x=1"))
+                        && TvUserListData.listId("https://www.douban.com.evil.test/doulist/11324/").isEmpty(),
+                "User list links accept Douban hosts only");
+        List<Cms.Video> videos = TvUserListData.parseVideos(
+                "{\"items\":[{\"content\":{\"subject\":{\"id\":\"1234567\",\"type\":\"movie\","
+                        + "\"title\":\"电影甲\",\"year\":\"1999\",\"rating\":{\"value\":8.5},"
+                        + "\"pic\":{\"normal\":\"https://img1.doubanio.com/a.jpg\"}}}},"
+                        + "{\"type\":\"tv\",\"target_id\":\"9876543\",\"id\":\"9999999\","
+                        + "\"title\":\"剧集乙\",\"create_time\":\"2026-01-01\"},"
+                        + "{\"type\":\"book\",\"target_id\":\"1234568\",\"title\":\"书籍\"}]}");
+        check(videos.size() == 2 && "1234567".equals(videos.get(0).doubanId)
+                        && "1999".equals(videos.get(0).year)
+                        && "9876543".equals(videos.get(1).doubanId)
+                        && videos.get(1).year.isEmpty()
+                        && "剧集".equals(videos.get(1).tag),
+                "User list accepts nested movie and flat TV items without confusing post time with release year");
+        List<TvUserListData.ListInfo> html = TvUserListData.parsePopularHtml(
+                "<div><h2>热门片单</h2><ul><li><a href='https://www.douban.com/doulist/11324/'>意外结局</a></li></ul></div>"
+                        + "<div><a href='https://www.douban.com/doulist/11111/'>其他</a></div>");
+        check(html.size() == 1 && "11324".equals(html.get(0).id),
+                "Public HTML fallback stays in the popular user-list block");
+    }
+
     public static void main(String[] args) throws Exception {
+        testUserListData();
         testNavConfigAndHomeDock();
         testLivePreferencesFavoritesAndOrdering();
         testLiveSessionAndActiveGroupStability();
