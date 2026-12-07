@@ -731,6 +731,13 @@ public final class MainActivity extends Activity {
         String episodeFocusLine = "";
         final EpisodeSelection selection = new EpisodeSelection();
         boolean player, home;
+        String tvHomeSection = "home";
+        Screen tvHomeReturn;
+        String tvListCategory = "all";
+        int tvListPage;
+        HomeScreen.State tvLibraryState;
+        String tvLibraryFocus;
+        int tvLibraryScroll;
         String explicitlySelectedHomeSite;
         HomeScreen.State homeState;
         HomeScreen retainedHome;
@@ -1658,7 +1665,7 @@ public final class MainActivity extends Activity {
                                                     && home.libraryAction != null
                                                     && home.libraryAction.isShown()
                                                     && home.libraryAction.isEnabled();
-                                    if (!startupHomeReady(
+                                    if ((home == null || !home.separatedHome()) && !startupHomeReady(
                                             current.homeState.ready,
                                             libraryOnDemand,
                                             !current.homeState.ready
@@ -3242,6 +3249,10 @@ public final class MainActivity extends Activity {
             if (isTvDevice()
                     && current.retainedHome != null
                     && current.retainedHome.returnLibraryToCategories()) return;
+            if (isTvDevice() && !"home".equals(current.tvHomeSection)) {
+                openTvHomeSection("home");
+                return;
+            }
             if (!isTvDevice() && MobileShell.activeTab == 4) {
                 if (MobileIosSettings.navigateBack(this)) {
                     return;
@@ -3633,6 +3644,48 @@ public final class MainActivity extends Activity {
 
     static final String FIRST_RUN_DECLARATION =
             "本产品仅为播放工具，不内置、不提供、不托管任何影视资源或配置地址。请自行合法获取内容与配置，并确保拥有相应使用权。";
+
+    void openTvHomeSection(String section) {
+        if (!isTvDevice() || current == null || !current.home) return;
+        if (!"home".equals(section) && !"library".equals(section)) return;
+        if (section.equals(current.tvHomeSection)) {
+            jumpHomeTop();
+            return;
+        }
+        capture();
+        Screen previous = current;
+        if ("home".equals(section) && previous.tvHomeReturn != null) {
+            Screen saved = previous.tvHomeReturn;
+            saved.tvLibraryState = previous.homeState;
+            saved.tvLibraryFocus = previous.focus;
+            saved.tvLibraryScroll = previous.scroll;
+            previous.tvHomeReturn = null;
+            current = saved;
+            renderReturn(saved);
+            restore(saved);
+            return;
+        }
+        Screen next = new Screen(this::home);
+        next.tvHomeSection = section;
+        next.tvListCategory = previous.tvListCategory;
+        next.tvListPage = previous.tvListPage;
+        if ("library".equals(previous.tvHomeSection)) {
+            next.tvLibraryState = previous.homeState;
+            next.tvLibraryFocus = previous.focus;
+            next.tvLibraryScroll = previous.scroll;
+        } else {
+            next.tvLibraryState = previous.tvLibraryState;
+            next.tvLibraryFocus = previous.tvLibraryFocus;
+            next.tvLibraryScroll = previous.tvLibraryScroll;
+        }
+        if ("library".equals(section)) {
+            next.tvHomeReturn = previous;
+            next.homeState = next.tvLibraryState;
+            next.focus = next.tvLibraryFocus;
+            next.scroll = next.tvLibraryScroll;
+        }
+        open(next, false);
+    }
 
     void home() {
         if (current != null) current.home = true;

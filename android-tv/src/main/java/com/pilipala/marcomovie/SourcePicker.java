@@ -4064,6 +4064,13 @@ final class SourcePicker {
         dialog.dismiss();
         MainActivity.Screen home = new MainActivity.Screen(a::home);
         home.explicitlySelectedHomeSite = site.key;
+        if (a.isTvDevice() && a.homeDock != null && a.homeDock.hasModule("nav-library")) {
+            home.tvHomeSection = "library";
+            if (a.current != null && a.current.home) {
+                home.tvHomeReturn = "library".equals(a.current.tvHomeSection)
+                        ? a.current.tvHomeReturn : a.current;
+            }
+        }
         a.open(home, false);
     }
 

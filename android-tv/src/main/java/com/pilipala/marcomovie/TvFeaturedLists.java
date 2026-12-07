@@ -1,0 +1,441 @@
+package com.pilipala.marcomovie;
+
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Public film-list UI. Network and metadata parsing are never run on the UI thread. */
+final class TvFeaturedLists {
+    private static final long DAY = 24 * 60 * 60 * 1000L;
+    private static final int HOME_SHELF_LIMIT = 20;
+    private static final int MAX_PAGE_CACHE = 32;
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tv-user-list-io");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final Map<String, List<Cms.Video>> PAGES =
+            new LinkedHashMap<String, List<Cms.Video>>(32, .75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, List<Cms.Video>> e) {
+                    return size() > MAX_PAGE_CACHE;
+                }
+            };
+    private static long cacheDay = -1;
+    private static final Map<String, List<TvUserListData.ListInfo>> DISCOVERY = new LinkedHashMap<>();
+    private static final String[] HOME_CATEGORIES = {
+        "all", "selected", "high_score", "classical", "dark_horse", "prize",
+        "mystery", "science_fiction", "series", "director", "actor", "action",
+        "western", "chinese", "japanese", "korea", "comedy", "cure", "topic"
+    };
+
+    private TvFeaturedLists() {}
+
+    // Called only on the single IO executor.
+    private static void rollover() {
+        long day = System.currentTimeMillis() / DAY;
+        if (day != cacheDay) {
+            cacheDay = day;
+            PAGES.clear();
+            DISCOVERY.clear();
+        }
+    }
+
+    private static List<TvUserListData.ListInfo> discover(String category, int page) {
+        rollover();
+        String key = category + ":" + page;
+        List<TvUserListData.ListInfo> hit = DISCOVERY.get(key);
+        if (hit != null) return hit;
+        List<TvUserListData.ListInfo> lists = TvUserListData.discover(category, "", page * 20, 20);
+        if (!lists.isEmpty() && DISCOVERY.size() < 80) DISCOVERY.put(key, lists);
+        return lists;
+    }
+
+    private static List<Cms.Video> films(String id, int page) {
+        rollover();
+        String key = id + ":" + page;
+        List<Cms.Video> hit = PAGES.get(key);
+        if (hit != null) return hit;
+        List<Cms.Video> result = TvUserListData.loadPage(id, page * 25);
+        if (!result.isEmpty()) PAGES.put(key, result);
+        return result;
+    }
+
+    /** Build one shelf only when the viewer approaches the existing end of the home feed.
+     * The original HomeScreen poster renderer handles focus, artwork and viewport visibility. */
+    static final class HomeFeed {
+        final MainActivity a;
+        final HomeScreen home;
+        final LinearLayout parent;
+        final Button more, all;
+        final LinearLayout footer;
+        final List<List<View>> rows = new ArrayList<>();
+        final List<TvUserListData.ListInfo> pool = new ArrayList<>();
+        final java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        final List<String> categories = new ArrayList<>();
+        final long day = System.currentTimeMillis() / DAY;
+        int categoryIndex, failures;
+        boolean loading, exhausted;
+        long retryAfter;
+        int nextPage;
+        String currentCategory;
+
+        HomeFeed(MainActivity a, HomeScreen home, LinearLayout parent) {
+            this.a = a;
+            this.home = home;
+            this.parent = parent;
+            Collections.addAll(categories, HOME_CATEGORIES);
+            categories.remove("all");
+            Collections.shuffle(categories, new Random(day));
+            categories.add(0, "all");
+            footer = a.row();
+            footer.setGravity(Gravity.CENTER);
+            more = a.button("加载更多精选片单", "home-user-lists-more", () -> {
+                if (loading) return;
+                if (exhausted) {
+                    a.open(new MainActivity.Screen(() -> show(a)), true);
+                    return;
+                }
+                retryAfter = 0;
+                maybeLoad(true);
+            });
+            more.setId(View.generateViewId());
+            all = a.button("全部片单", "home-user-lists-all", () -> a.open(new MainActivity.Screen(() -> show(a)), true));
+            all.setId(View.generateViewId());
+            a.addButton(footer, more);
+            a.addButton(footer, all);
+            parent.addView(footer, new LinearLayout.LayoutParams(-1, a.dp(58)));
+        }
+
+        View first() { return rows.isEmpty() ? more : rows.get(0).get(0); }
+
+        boolean valid() {
+            return home.active() && !a.privateMode && a.current != null
+                    && a.current.retainedHome == home && parent.isAttachedToWindow();
+        }
+
+        void maybeLoad() {
+            // Post until layout has real coordinates; no startup work while the footer is off-screen.
+            if (valid() && a.scroll != null) {
+                if (a.scroll.getHeight() <= 0 || footer.getHeight() <= 0) {
+                    footer.postDelayed(() -> maybeLoad(false), 240);
+                } else maybeLoad(false);
+            }
+        }
+
+        private void maybeLoad(boolean forced) {
+            if (!valid() || loading || exhausted || rows.size() >= HOME_SHELF_LIMIT
+                    || (!forced && (home.isNavigating() || android.os.SystemClock.uptimeMillis() < retryAfter))) return;
+            if (!forced) {
+                int[] f = new int[2], v = new int[2];
+                footer.getLocationOnScreen(f);
+                a.scroll.getLocationOnScreen(v);
+                if (footer.getHeight() <= 0 || f[1] > v[1] + a.scroll.getHeight() + a.dp(220)) return;
+            }
+            loading = true;
+            more.setText("正在加载精选片单…");
+            IO.execute(() -> {
+                TvUserListData.ListInfo selected = null;
+                List<Cms.Video> items = Collections.emptyList();
+                try {
+                    // At most one discovery request and one film-list request for each step.
+                    if (pool.isEmpty() && categoryIndex < categories.size()) {
+                        currentCategory = categories.get(categoryIndex++);
+                        List<TvUserListData.ListInfo> next = new ArrayList<>(discover(currentCategory, 0));
+                        Collections.shuffle(next, new Random(day ^ currentCategory.hashCode()));
+                        for (TvUserListData.ListInfo list : next) if (seen.add(list.id)) pool.add(list);
+                    }
+                    if (!pool.isEmpty()) {
+                        selected = pool.remove(0);
+                        items = films(selected.id, 0);
+                    }
+                } catch (Exception ignored) {}
+                final TvUserListData.ListInfo result = selected;
+                final List<Cms.Video> videos = items;
+                final boolean done = pool.isEmpty() && categoryIndex >= categories.size();
+                a.ui.post(() -> {
+                    loading = false;
+                    if (!valid()) return;
+                    if (result != null && !videos.isEmpty()) {
+                        failures = 0;
+                        LinearLayout shelf = a.vertical();
+                        shelf.setClipChildren(false);
+                        shelf.setClipToPadding(false);
+                        parent.addView(shelf, parent.indexOfChild(footer), new LinearLayout.LayoutParams(-1, -2));
+                        List<View> cards = new ArrayList<>();
+                        rows.add(cards);
+                        home.buildCuratedShelf(shelf, result.title, "home-user-list:" + result.id,
+                                videos, cards, false);
+                        a.gap(shelf, 20);
+                        exhausted = done || rows.size() >= HOME_SHELF_LIMIT;
+                        if (forced && more.hasFocus() && !cards.isEmpty()) {
+                            cards.get(0).requestFocus();
+                        }
+                        home.wireNavigation();
+                    } else {
+                        failures++;
+                        retryAfter = android.os.SystemClock.uptimeMillis() + 2000;
+                        // Stop automatic retries after repeated provider failures. Manual request remains possible.
+                        if (failures >= 3) retryAfter = Long.MAX_VALUE;
+                        exhausted = done;
+                    }
+                    more.setText(exhausted ? "浏览全部片单" : failures > 0 ? "继续加载片单" : "加载更多精选片单");
+                    if (!exhausted && failures == 0) footer.postDelayed(() -> maybeLoad(false), 300);
+                    else if (!exhausted && failures < 3) footer.postDelayed(() -> maybeLoad(false), 2100);
+                });
+            });
+        }
+
+        void wire(int above, boolean leftDock, View.OnKeyListener reveal) {
+            int previous = above;
+            for (int r = 0; r < rows.size(); r++) {
+                List<View> cards = rows.get(r);
+                if (cards.isEmpty()) continue;
+                int next = more.getId();
+                for (int n = r + 1; n < rows.size(); n++) {
+                    if (!rows.get(n).isEmpty()) { next = rows.get(n).get(0).getId(); break; }
+                }
+                home.horizontal(cards);
+                for (View v : cards) {
+                    v.setNextFocusUpId(previous == View.NO_ID ? v.getId() : previous);
+                    v.setNextFocusDownId(next);
+                    if (previous == View.NO_ID) v.setOnKeyListener(reveal);
+                }
+                if (home.doubleCuratedShelves()) {
+                    home.wireDoubleCuratedShelf(cards, Collections.emptyList(), leftDock);
+                    List<View> bottom = HomeScreen.curatedVisualRow(cards, true);
+                    previous = bottom.isEmpty() ? cards.get(0).getId() : bottom.get(0).getId();
+                } else {
+                    if (leftDock) a.homeDock.leftEdge(cards.get(0), false);
+                    previous = cards.get(0).getId();
+                }
+            }
+            more.setNextFocusUpId(previous == View.NO_ID ? more.getId() : previous);
+            all.setNextFocusUpId(more.getNextFocusUpId());
+            more.setNextFocusRightId(all.getId());
+            all.setNextFocusLeftId(more.getId());
+            more.setNextFocusDownId(more.getId());
+            all.setNextFocusDownId(all.getId());
+            if (leftDock) a.homeDock.leftEdge(more, false);
+            if (previous == View.NO_ID) { more.setOnKeyListener(reveal); all.setOnKeyListener(reveal); }
+        }
+    }
+
+    static void show(MainActivity a) {
+        if (a.privateMode) return;
+        final MainActivity.Screen screen = a.current;
+        a.renderPage("热门用户片单", "豆瓣精选");
+        final String category = screen.tvListCategory;
+        final int page = screen.tvListPage;
+        LinearLayout controls = a.row();
+        Button filter = a.button(TvUserListData.CATEGORIES.get(category), "primary", () -> {
+            List<String> keys = new ArrayList<>(TvUserListData.CATEGORIES.keySet());
+            String[] names = new String[keys.size()];
+            for (int i = 0; i < keys.size(); i++) names[i] = TvUserListData.CATEGORIES.get(keys.get(i));
+            new AppDialog.Builder(a).setTitle("片单分类").setItems(names, (dialog, which) -> {
+                screen.tvListCategory = keys.get(which);
+                screen.tvListPage = 0;
+                screen.scroll = 0;
+                screen.focus = "primary";
+                a.refresh();
+            }).show();
+        });
+        Button add = a.button("添加豆列", "user-list-import", () -> {
+            EditText input = new EditText(a);
+            input.setSingleLine(true);
+            input.setHint("豆列链接或数字 ID");
+            new AppDialog.Builder(a).setTitle("自定义片单").setView(input)
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("打开", (dialog, which) -> {
+                        String id = TvUserListData.listId(input.getText().toString());
+                        if (id.isEmpty()) a.toast("请输入有效的豆瓣豆列");
+                        else openCollection(a, new TvUserListData.ListInfo(id, "自定义片单", "", 0), 0, true);
+                    }).show();
+        });
+        addControl(a, controls, filter);
+        addControl(a, controls, add);
+        a.body.addView(controls);
+        a.gap(a.body, 14);
+        TextView status = a.text("正在加载片单…", 14, MainActivity.MUTED);
+        a.body.addView(status);
+        LinearLayout results = a.vertical();
+        a.body.addView(results);
+        final int ticket = a.generation;
+        IO.execute(() -> {
+            List<TvUserListData.ListInfo> found = discover(category, page);
+            a.ui.post(() -> {
+                if (!active(a, screen, ticket, results)) return;
+                status.setText(found.isEmpty() ? "暂时没有可获取的片单，可切换分类或添加豆列。" : "第 " + (page + 1) + " 页");
+                List<View> cards = new ArrayList<>();
+                for (TvUserListData.ListInfo list : found) {
+                    Button b = a.button(list.title + (list.count > 0 ? "  ·  " + list.count + "部" : ""),
+                            "user-list:" + list.id, () -> openCollection(a, list, 0, true));
+                    b.setSingleLine(true);
+                    b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    b.setId(View.generateViewId());
+                    cards.add(b);
+                }
+                appendRows(a, results, cards, 3);
+                LinearLayout pages = a.row();
+                if (page > 0) addControl(a, pages, a.button("上一页", "list-prev", () -> changeListPage(a, screen, page - 1)));
+                if (found.size() >= 20) addControl(a, pages, a.button("下一页", "list-next", () -> changeListPage(a, screen, page + 1)));
+                if (found.isEmpty()) addControl(a, pages, a.button("重试", "list-retry", a::refresh));
+                results.addView(pages);
+                wireGrid(a, cards, 3, filter, pages);
+                wireControls(a, controls, cards.isEmpty() ? (pages.getChildCount() == 0 ? null : pages.getChildAt(0)) : cards.get(0), false);
+                a.restore(screen);
+            });
+        });
+        wireControls(a, controls, null, true);
+    }
+
+    private static void changeListPage(MainActivity a, MainActivity.Screen s, int page) {
+        s.tvListPage = Math.max(0, page);
+        s.scroll = 0;
+        s.focus = "primary";
+        s.render.run();
+        a.restore(s);
+    }
+
+    static void openCollection(MainActivity a, TvUserListData.ListInfo list, int page, boolean history) {
+        a.open(new MainActivity.Screen(() -> showCollection(a, list, page)), history);
+    }
+
+    private static void showCollection(MainActivity a, TvUserListData.ListInfo list, int page) {
+        a.renderPage(list.title, "豆瓣用户片单");
+        MainActivity.Screen screen = a.current;
+        int ticket = a.generation;
+        TextView status = a.text("正在加载影片…", 14, MainActivity.MUTED);
+        a.body.addView(status);
+        LinearLayout results = a.vertical();
+        a.body.addView(results);
+        IO.execute(() -> {
+            List<Cms.Video> items = films(list.id, page);
+            a.ui.post(() -> {
+                if (!active(a, screen, ticket, results)) return;
+                status.setText(items.isEmpty() ? "豆瓣暂时没有返回影片。" : "第 " + (page + 1) + " 页 · 点击影片查看详情");
+                LinearLayout pages = a.row();
+                if (page > 0) addControl(a, pages, a.button("上一页", "list-prev", () -> openCollection(a, list, page - 1, false)));
+                if (items.size() >= 25) addControl(a, pages, a.button("下一页", "list-next", () -> openCollection(a, list, page + 1, false)));
+                if (items.isEmpty()) addControl(a, pages, a.button("重试", "primary", a::refresh));
+                renderFilms(a, results, items, null, pages);
+                a.restore(screen);
+            });
+        });
+    }
+
+    static boolean active(MainActivity a, MainActivity.Screen screen, int ticket, View target) {
+        return !a.privateMode && !a.isFinishing() && a.current == screen
+                && a.generation == ticket && target.isAttachedToWindow();
+    }
+
+    static void addControl(MainActivity a, LinearLayout parent, Button b) {
+        b.setId(View.generateViewId());
+        a.addButton(parent, b);
+    }
+
+    static void renderFilms(MainActivity a, LinearLayout parent, List<Cms.Video> items,
+            View above, LinearLayout pages) {
+        float density = a.getResources().getDisplayMetrics().density;
+        int cols = Math.max(4, Math.min(8, (int)(a.windowWidth() / density / 132)));
+        int w = Math.max(a.dp(64), (a.windowWidth() - parent.getPaddingLeft() - parent.getPaddingRight() - a.dp(120)) / cols - a.dp(12));
+        int h = Math.max(a.dp(92), Math.min(a.dp(190), Math.round(w * 1.46f)));
+        List<View> cards = new ArrayList<>();
+        for (Cms.Video item : items) {
+            LinearLayout card = a.vertical();
+            card.setId(View.generateViewId());
+            card.setTag(cards.isEmpty() && above == null ? "primary" : "user-video:" + item.doubanId);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            card.setClickable(true);
+            card.setContentDescription(item.title);
+            card.setClipChildren(false);
+            card.setClipToPadding(false);
+            TvV17PosterCard.padHomePoster(a, card, w, h);
+            FrameLayout wrap = new FrameLayout(a);
+            ImageView art = new ImageView(a);
+            TvV17PosterCard.artwork(a, art);
+            wrap.addView(art, new FrameLayout.LayoutParams(-1, -1));
+            TvV17PosterCard.attachDoubanBadge(a, wrap, item);
+            card.addView(wrap, new LinearLayout.LayoutParams(-1, h));
+            TextView title = a.text(item.title, 13, MainActivity.WHITE);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setPadding(a.dp(2), a.dp(6), a.dp(2), 0);
+            card.addView(title);
+            TvV17PosterCard.focus(a, card, title, false);
+            card.setOnFocusChangeListener((v, focused) -> TvV17PosterCard.focus(a, card, title, focused));
+            card.setOnClickListener(v -> TvEpisodeFirstPaint.fromClick(() -> TvDetailHost.openCurated(a, item)));
+            if (item.poster != null && !item.poster.isEmpty()) a.poster(item.poster, art);
+            cards.add(card);
+        }
+        appendRows(a, parent, cards, cols);
+        parent.addView(pages);
+        wireGrid(a, cards, cols, above, pages);
+    }
+
+    private static void appendRows(MainActivity a, LinearLayout parent, List<View> cards, int cols) {
+        for (int start = 0; start < cards.size(); start += cols) {
+            LinearLayout row = a.row();
+            row.setClipChildren(false);
+            row.setClipToPadding(false);
+            for (int i = 0; i < cols; i++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                lp.rightMargin = a.dp(8);
+                int index = start + i;
+                row.addView(index < cards.size() ? cards.get(index) : new View(a), lp);
+            }
+            parent.addView(row);
+            a.gap(parent, 10);
+        }
+    }
+
+    static void wireControls(MainActivity a, LinearLayout controls, View down, boolean dock) {
+        for (int i = 0; i < controls.getChildCount(); i++) {
+            View b = controls.getChildAt(i);
+            if (b.getId() == View.NO_ID) b.setId(View.generateViewId());
+        }
+        for (int i = 0; i < controls.getChildCount(); i++) {
+            View b = controls.getChildAt(i);
+            b.setNextFocusLeftId(controls.getChildAt(Math.max(0, i - 1)).getId());
+            b.setNextFocusRightId(controls.getChildAt(Math.min(controls.getChildCount() - 1, i + 1)).getId());
+            if (down != null && down.getId() != View.NO_ID) b.setNextFocusDownId(down.getId());
+            if (dock && a.homeDock != null) {
+                if (i == 0 && a.homeDock.tvLeft) a.homeDock.leftEdge(b, false);
+                if (a.homeDock.tvTopLabeled) b.setNextFocusUpId(a.homeDock.items[a.homeDock.selectedIndex].getId());
+            }
+        }
+    }
+
+    private static void wireGrid(MainActivity a, List<View> cards, int cols, View above, LinearLayout footer) {
+        for (int i = 0; i < cards.size(); i++) {
+            View v = cards.get(i);
+            int col = i % cols, end = Math.min(cards.size() - 1, i - col + cols - 1);
+            v.setNextFocusLeftId(cards.get(col == 0 ? i : i - 1).getId());
+            v.setNextFocusRightId(cards.get(i == end ? i : i + 1).getId());
+            if (i >= cols) v.setNextFocusUpId(cards.get(i - cols).getId());
+            else if (above != null) v.setNextFocusUpId(above.getId());
+            if (i + cols < cards.size()) v.setNextFocusDownId(cards.get(i + cols).getId());
+            else if (footer.getChildCount() > 0) v.setNextFocusDownId(footer.getChildAt(0).getId());
+            if (a.homeDock != null && a.homeDock.tvLeft && col == 0) a.homeDock.leftEdge(v, false);
+        }
+        if (above != null && !cards.isEmpty()) above.setNextFocusDownId(cards.get(0).getId());
+        else if (above != null && footer.getChildCount() > 0) above.setNextFocusDownId(footer.getChildAt(0).getId());
+        wireControls(a, footer, null, false);
+        if (!cards.isEmpty()) for (int i = 0; i < footer.getChildCount(); i++)
+            footer.getChildAt(i).setNextFocusUpId(cards.get(Math.max(0, cards.size() - cols)).getId());
+    }
+}

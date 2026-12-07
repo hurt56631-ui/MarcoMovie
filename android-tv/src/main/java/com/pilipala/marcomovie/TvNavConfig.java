@@ -55,7 +55,7 @@ final class TvNavConfig {
 
     private static final String[] CANONICAL_KEYS = {
         "nav-home",
-        "nav-sources",
+        "nav-library",
         "nav-search",
         "nav-history",
         "nav-live",
@@ -66,12 +66,12 @@ final class TvNavConfig {
     };
 
     private static final String[] CANONICAL_LABELS = {
-        "首页", "片源", "搜索", "历史", "直播", "我的", "网盘", "投屏", "设置"
+        "首页", "片库", "搜索", "历史", "直播", "我的", "网盘", "投屏", "设置"
     };
 
     private static final int[] CANONICAL_ICONS = {
         HomeDock.ICON_HOME,
-        HomeDock.ICON_SOURCES,
+        HomeDock.ICON_LIBRARY,
         HomeDock.ICON_SEARCH,
         HomeDock.ICON_HISTORY,
         HomeDock.ICON_LIVE,
@@ -143,6 +143,16 @@ final class TvNavConfig {
                                 || !Boolean.FALSE.equals(customVisibility.get(k));
                 out.add(new Module(k, lbl, def, CANONICAL_ICONS[idx], vis));
             }
+        }
+        // Old source and list destinations are discarded; the existing library replaces them.
+        if (!seen.contains("nav-library")) {
+            int at = 0;
+            for (int i = 0; i < out.size(); i++)
+                if ("nav-home".equals(out.get(i).key)) at = i + 1;
+            int idx = canonicalIndex("nav-library");
+            out.add(at, new Module("nav-library", CANONICAL_LABELS[idx], CANONICAL_LABELS[idx],
+                    CANONICAL_ICONS[idx], true));
+            seen.add("nav-library");
         }
         for (int i = 0; i < CANONICAL_KEYS.length; i++) {
             if (seen.add(CANONICAL_KEYS[i])) {

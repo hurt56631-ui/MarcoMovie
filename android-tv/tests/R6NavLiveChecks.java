@@ -78,37 +78,22 @@ public final class R6NavLiveChecks {
 
     private static void testNavConfigAndHomeDock() throws Exception {
         List<TvNavConfig.Module> defs = TvNavConfig.defaultModules();
-        check(defs.size() == 9, "TvNavConfig.defaultModules includes 9 modules with nav-sources");
-        boolean hasSources = false;
-        for (TvNavConfig.Module m : defs) {
-            if ("nav-sources".equals(m.key)
-                    && "片源".equals(m.label)
-                    && m.iconKind == HomeDock.ICON_SOURCES) {
-                hasSources = true;
-            }
-        }
-        check(hasSources, "TvNavConfig has nav-sources ('片源', HomeDock.ICON_SOURCES)");
-
+        check(defs.size() == 9, "TV navigation has nine destinations");
+        check("nav-library".equals(defs.get(1).key)
+                        && "片库".equals(defs.get(1).label)
+                        && defs.get(1).iconKind == HomeDock.ICON_LIBRARY,
+                "Library replaces the redundant source destination");
         List<TvNavConfig.Module> moved = TvNavConfig.move(defs, 8, 1);
-        List<TvNavConfig.Module> renamed = TvNavConfig.rename(moved, "nav-sources", "换片源");
-        String json = TvNavConfig.toJson(renamed);
-        List<TvNavConfig.Module> roundtrip = TvNavConfig.parseJson(json);
-        check(
-                roundtrip.size() == 9
-                        && "nav-settings".equals(roundtrip.get(1).key)
-                        && "换片源".equals(roundtrip.get(2).label),
-                "TvNavConfig roundtrips custom order and nav-sources rename");
-
-        List<TvNavConfig.Module> repaired =
-                TvNavConfig.parseJson(
-                        "{\"items\":[{\"key\":\"nav-home\",\"label\":\"首页\"},{\"key\":\"bogus\",\"label\":\"X\"}]}");
-        boolean restoredSources = false;
-        for (TvNavConfig.Module m : repaired) {
-            if ("nav-sources".equals(m.key)) restoredSources = true;
-        }
-        check(
-                repaired.size() == 9 && restoredSources,
-                "TvNavConfig.parseJson restores missing nav-sources module from partial JSON");
+        List<TvNavConfig.Module> renamed = TvNavConfig.rename(moved, "nav-library", "影视库");
+        List<TvNavConfig.Module> roundtrip = TvNavConfig.parseJson(TvNavConfig.toJson(renamed));
+        check(roundtrip.size() == 9 && "nav-settings".equals(roundtrip.get(1).key)
+                        && "影视库".equals(roundtrip.get(2).label),
+                "Custom navigation order and library rename roundtrip");
+        List<TvNavConfig.Module> repaired = TvNavConfig.parseJson(
+                "{\"items\":[{\"key\":\"nav-home\",\"label\":\"首页\"},{\"key\":\"nav-sources\",\"label\":\"片源\"},{\"key\":\"nav-lists\",\"label\":\"片单\"},{\"key\":\"nav-search\",\"label\":\"搜索\"}]}");
+        check(repaired.size() == 9 && "nav-library".equals(repaired.get(1).key)
+                        && "nav-search".equals(repaired.get(2).key),
+                "Legacy navigation migrates without duplicate source or user-list destinations");
 
         String emojiTrunc = TvNavConfig.sanitizeLabel("一二三四五六七\uD83C\uDFAC", "默认");
         check(
@@ -128,9 +113,9 @@ public final class R6NavLiveChecks {
         check(
                 labels.length == 9
                         && keys.length == 9
-                        && "nav-sources".equals(keys[1])
-                        && "片源".equals(labels[1]),
-                "HomeDock.tvNavLabels and tvNavKeys align with 9-module nav-sources layout");
+                        && "nav-library".equals(keys[1])
+                        && "片库".equals(labels[1]),
+                "HomeDock.tvNavLabels and tvNavKeys align with 9-module library layout");
 
         HomeDock.AdaptiveTopMetrics m1080 =
                 HomeDock.computeAdaptiveTopMetrics(1920, 1080, 2.0f, 1.0f, 1.0f, 9);

@@ -1,0 +1,232 @@
+package com.pilipala.marcomovie;
+
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Public Douban discovery is separate from plugin and Emby catalogue filters.
+ * Only clicking a movie enters TvDetailHost and resolves playable sources. */
+final class TvDoubanDiscovery {
+    private static final int PAGE_SIZE = 20;
+    private static final long CACHE_TTL = 15 * 60 * 1000L;
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tv-douban-discovery");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final String[][] TYPES = {
+        {"电影", "电影"}, {"剧集", "电视剧"}, {"综艺", "综艺"}, {"动画", "动漫"}, {"纪录片", "纪录片"}
+    };
+    private static final String[][] GENRES = {
+        {"全部类型", ""}, {"剧情", "剧情"}, {"喜剧", "喜剧"}, {"动作", "动作"}, {"爱情", "爱情"},
+        {"科幻", "科幻"}, {"悬疑", "悬疑"}, {"惊悚", "惊悚"}, {"犯罪", "犯罪"}, {"恐怖", "恐怖"},
+        {"奇幻", "奇幻"}, {"冒险", "冒险"}, {"历史", "历史"}, {"战争", "战争"}, {"动画", "动画"}
+    };
+    private static final String[][] AREAS = {
+        {"全部地区", ""}, {"中国大陆", "中国大陆"}, {"中国香港", "中国香港"}, {"中国台湾", "中国台湾"},
+        {"美国", "美国"}, {"英国", "英国"}, {"日本", "日本"}, {"韩国", "韩国"}, {"法国", "法国"},
+        {"德国", "德国"}, {"印度", "印度"}, {"泰国", "泰国"}
+    };
+    private static final String[][] YEARS = {
+        {"全部年代", ""}, {"2020年代", "2020,2029"}, {"2010年代", "2010,2019"},
+        {"2000年代", "2000,2009"}, {"90年代", "1990,1999"}, {"80年代", "1980,1989"},
+        {"更早", "1900,1979"}
+    };
+    private static final String[][] SCORES = {
+        {"全部评分", "0,10"}, {"6分以上", "6,10"}, {"7分以上", "7,10"},
+        {"8分以上", "8,10"}, {"9分以上", "9,10"}
+    };
+
+    static final class Query {
+        int type, genre, area, year, score, page;
+        String url() {
+            return "https://movie.douban.com/j/new_search_subjects?sort=U&range="
+                    + encode(SCORES[score][1]) + "&tags=" + encode(TYPES[type][1])
+                    + "&start=" + (Math.max(0, page) * PAGE_SIZE)
+                    + "&genres=" + encode(GENRES[genre][1]) + "&countries=" + encode(AREAS[area][1])
+                    + "&year_range=" + encode(YEARS[year][1]);
+        }
+        String webSimpleUrl() {
+            if (area != 0 || year != 0 || score != 0 || type > 1) return "";
+            return "https://movie.douban.com/j/search_subjects?type=" + (type == 0 ? "movie" : "tv")
+                    + "&tag=" + encode(genre == 0 ? "热门" : GENRES[genre][1])
+                    + "&sort=recommend&page_limit=" + PAGE_SIZE + "&page_start=" + (page * PAGE_SIZE);
+        }
+    }
+
+    static final class Result {
+        final List<Cms.Video> items;
+        final boolean available;
+        final int received;
+        final long time = android.os.SystemClock.elapsedRealtime();
+        Result(List<Cms.Video> items, boolean available, int received) {
+            this.items = items;
+            this.available = available;
+            this.received = received;
+        }
+    }
+
+    // IO-thread confined, bounded and expires; never store account credentials.
+    private static final Map<String, Result> CACHE =
+            new LinkedHashMap<String, Result>(24, .75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, Result> entry) {
+                    return size() > 24;
+                }
+            };
+
+    private TvDoubanDiscovery() {}
+
+    static void open(MainActivity a) {
+        if (a.privateMode) return;
+        Query query = new Query();
+        a.open(new MainActivity.Screen(() -> show(a, query)), true);
+    }
+
+    private static String encode(String value) {
+        try { return URLEncoder.encode(value, "UTF-8"); }
+        catch (Exception ignored) { return ""; }
+    }
+
+    static Result parse(String raw, boolean movie) {
+        List<Cms.Video> out = new ArrayList<>();
+        if (raw == null) return new Result(out, false, 0);
+        try {
+            JSONObject root = new JSONObject(raw);
+            JSONArray arr = root.optJSONArray("data");
+            if (arr == null) arr = root.optJSONArray("subjects");
+            if (arr == null) return new Result(out, false, 0);
+            Map<String, Cms.Video> unique = new LinkedHashMap<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String id = obj.optString("id", "").trim(), title = obj.optString("title", "").trim();
+                if (!id.matches("[0-9]{5,12}") || title.isEmpty() || unique.containsKey(id)) continue;
+                Cms.Video video = new Cms.Video();
+                video.id = "curated:" + id;
+                video.doubanId = id;
+                video.title = title;
+                video.poster = TvCuratedHome.normalizeDoubanImageUrl(obj.optString("cover", ""), false);
+                double rating = obj.optDouble("rate", 0);
+                if (rating >= 0.5 && rating <= 10.0)
+                    video.doubanScore = String.format(java.util.Locale.US, "%.1f", rating);
+                String year = obj.optString("year", "").trim();
+                if (year.matches("[0-9]{4}")) video.year = year;
+                video.tag = movie ? "电影" : "剧集";
+                unique.put(id, video);
+            }
+            out.addAll(unique.values());
+            return new Result(out, true, arr.length());
+        } catch (Exception ignored) { return new Result(out, false, 0); }
+    }
+
+    private static Result load(String url, String fallback, boolean movie) {
+        Result cached = CACHE.get(url);
+        if (cached != null && android.os.SystemClock.elapsedRealtime() - cached.time < CACHE_TTL)
+            return cached;
+        Result result = parse(TvCuratedHome.httpGet(url, "https://movie.douban.com/explore"), movie);
+        if (!result.available && !fallback.isEmpty())
+            result = parse(TvCuratedHome.httpGet(fallback, "https://movie.douban.com/explore"), movie);
+        if (result.available) CACHE.put(url, result);
+        return !result.available && cached != null ? cached : result;
+    }
+
+    private interface Pick { void apply(int value); }
+
+    private static void select(MainActivity a, LinearLayout bar, String key, String title,
+            String[][] choices, int selected, Pick apply) {
+        Button button = a.button(choices[selected][0], key, () -> {
+            String[] names = new String[choices.length];
+            for (int i = 0; i < choices.length; i++) names[i] = choices[i][0];
+            new AppDialog.Builder(a).setTitle(title).setItems(names, (dialog, which) -> {
+                if (which >= 0 && which < choices.length && which != selected) apply.apply(which);
+            }).show();
+        });
+        TvFeaturedLists.addControl(a, bar, button);
+    }
+
+    private static void reload(MainActivity a, MainActivity.Screen screen, Query query, int page, String focus) {
+        if (a.current != screen) return;
+        query.page = Math.max(0, page);
+        screen.scroll = 0;
+        screen.focus = focus;
+        screen.render.run();
+        a.restore(screen);
+    }
+
+    private static void show(MainActivity a, Query query) {
+        a.renderPage("豆瓣选影", "按喜好筛选 · 进入详情页后查询片源");
+        MainActivity.Screen screen = a.current;
+        final int ticket = a.generation;
+        final int page = query.page;
+        final boolean movie = query.type == 0;
+        final String url = query.url(), fallback = query.webSimpleUrl();
+
+        LinearLayout first = a.row(), second = a.row();
+        select(a, first, "primary", "影视类型", TYPES, query.type, i -> {
+            query.type = i; reload(a, screen, query, 0, "primary");
+        });
+        select(a, first, "db-genre", "类型", GENRES, query.genre, i -> {
+            query.genre = i; reload(a, screen, query, 0, "db-genre");
+        });
+        select(a, first, "db-area", "地区", AREAS, query.area, i -> {
+            query.area = i; reload(a, screen, query, 0, "db-area");
+        });
+        select(a, second, "db-year", "年代", YEARS, query.year, i -> {
+            query.year = i; reload(a, screen, query, 0, "db-year");
+        });
+        select(a, second, "db-score", "评分", SCORES, query.score, i -> {
+            query.score = i; reload(a, screen, query, 0, "db-score");
+        });
+        TvFeaturedLists.addControl(a, second, a.button("重置筛选", "db-reset", () -> {
+            query.type = query.genre = query.area = query.year = query.score = 0;
+            reload(a, screen, query, 0, "primary");
+        }));
+        a.body.addView(first);
+        a.body.addView(second);
+        TvFeaturedLists.wireControls(a, first, second.getChildAt(0), false);
+        TvFeaturedLists.wireControls(a, second, null, false);
+        for (int i = 0; i < 3; i++) {
+            first.getChildAt(i).setNextFocusDownId(second.getChildAt(i).getId());
+            second.getChildAt(i).setNextFocusUpId(first.getChildAt(i).getId());
+        }
+        a.gap(a.body, 10);
+        TextView status = a.text("正在获取豆瓣影视…", 14, MainActivity.MUTED);
+        a.body.addView(status);
+        LinearLayout results = a.vertical();
+        a.body.addView(results);
+        IO.execute(() -> {
+            Result result = load(url, fallback, movie);
+            a.ui.post(() -> {
+                if (!TvFeaturedLists.active(a, screen, ticket, results)) return;
+                status.setText(!result.available ? "豆瓣暂时不可访问，请重试。"
+                        : result.items.isEmpty() ? "没有符合条件的影片，请调整筛选。"
+                        : "第 " + (page + 1) + " 页");
+                LinearLayout pages = a.row();
+                if (page > 0) TvFeaturedLists.addControl(a, pages,
+                        a.button("上一页", "db-prev", () -> reload(a, screen, query, page - 1, "primary")));
+                if (result.received >= PAGE_SIZE) TvFeaturedLists.addControl(a, pages,
+                        a.button("下一页", "db-next", () -> reload(a, screen, query, page + 1, "primary")));
+                if (!result.available) TvFeaturedLists.addControl(a, pages,
+                        a.button("重试", "db-retry", () -> reload(a, screen, query, page, "primary")));
+                View anchor = second.getChildAt(0);
+                TvFeaturedLists.renderFilms(a, results, result.items, anchor, pages);
+                for (int i = 1; i < second.getChildCount(); i++)
+                    second.getChildAt(i).setNextFocusDownId(anchor.getNextFocusDownId());
+                if (result.items.isEmpty() && pages.getChildCount() > 0)
+                    TvFeaturedLists.wireControls(a, second, pages.getChildAt(0), false);
+                View focused = a.getCurrentFocus();
+                if (focused == null || !focused.isShown()) a.restore(screen);
+            });
+        });
+    }
+}

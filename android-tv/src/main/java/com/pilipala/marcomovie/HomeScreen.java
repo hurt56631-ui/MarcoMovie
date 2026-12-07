@@ -87,6 +87,11 @@ final class HomeScreen {
     HomeAmbient ambient;
     TextView status, source, filterToggle, more, earlier, allHistory;
     TextView libraryAction;
+    private boolean libraryOnly, recommendationOnly;
+    private TvFeaturedLists.HomeFeed userFeed;
+    private TextView doubanDiscovery;
+
+    boolean separatedHome() { return recommendationOnly; }
     int ticket, request, posterWidth, libraryPosterWidth, gridEpoch;
     Runnable pendingGrid;
     Runnable pendingTabSwitch;
@@ -188,6 +193,10 @@ final class HomeScreen {
                     }
                     if (work != null) work.run();
                     if (scan && curatedHost != null) resumeVisibleMissingPosters(curatedHost);
+                    if (userFeed != null) {
+                        resumeVisibleMissingPosters(userFeed.parent);
+                        userFeed.maybeLoad();
+                    }
                 }
             };
 
@@ -243,6 +252,9 @@ final class HomeScreen {
         }
         a.renderPage("", "", true);
         ambient = a.homeAmbient;
+        libraryOnly = a.isTvDevice() && a.current != null && "library".equals(a.current.tvHomeSection);
+        recommendationOnly = a.isTvDevice() && !a.privateMode && !libraryOnly
+                && a.homeDock != null && a.homeDock.hasModule("nav-library");
         ticket = a.generation;
         if (a.current != null) a.current.home = true;
         state = a.current == null ? null : a.current.homeState;
@@ -271,7 +283,7 @@ final class HomeScreen {
                                 : Math.max(64, Math.round(46 * navScale) + 18))
                         : rightPadDp;
         int topPadDp = tvTopBar ? (a.homeDock != null ? a.homeDock.topOverlayInsetDp() : 84) : 28;
-        fullBleedTvHero = a.isTvDevice() && !a.privateMode && (tvTopBar || tvLeftDock);
+        fullBleedTvHero = a.isTvDevice() && !a.privateMode && !libraryOnly && (tvTopBar || tvLeftDock);
         tvContentLeftPadPx =
                 (tvLeftDock && a.homeDock != null)
                         ? a.homeDock.contentLeftInsetPx()
@@ -311,7 +323,7 @@ final class HomeScreen {
         }
         curatedHeroHeightPx = 0;
         heroBackdropStageHeightPx = 0;
-        if (tvLeftDock && !fullBleedTvHero) {
+        if (tvLeftDock && !fullBleedTvHero && !libraryOnly) {
             TextView homeTitle = a.text("首页", 28, MainActivity.WHITE);
             homeTitle.setTypeface(null, Typeface.BOLD);
             a.body.addView(homeTitle);
@@ -321,7 +333,7 @@ final class HomeScreen {
                 (a.isTvDevice() && a.scroll instanceof TvScrollView)
                         ? (TvScrollView) a.scroll
                         : null;
-        if (a.isTvDevice() && !a.privateMode) {
+        if (a.isTvDevice() && !a.privateMode && !libraryOnly) {
             curatedHost =
                     tvScroller != null
                             ? new TvScrollView.ViewportLinearLayout(a, tvScroller)
@@ -463,6 +475,17 @@ final class HomeScreen {
         belowHeroWrap.addView(historyHost, new LinearLayout.LayoutParams(-1, -2));
         historySection();
         LinearLayout libraryParent = belowHeroWrap;
+        if (recommendationOnly) {
+            LinearLayout feedParent = tvScroller != null
+                    ? new TvScrollView.ViewportLinearLayout(a, tvScroller) : a.vertical();
+            feedParent.setClipChildren(false);
+            feedParent.setClipToPadding(false);
+            a.body.addView(feedParent, new LinearLayout.LayoutParams(-1, -2));
+            userFeed = new TvFeaturedLists.HomeFeed(a, this, feedParent);
+            libraryParent = a.vertical();
+            belowHeroWrap.addView(libraryParent, new LinearLayout.LayoutParams(-1, -2));
+            libraryParent.setVisibility(View.GONE);
+        }
         LinearLayout heading = a.row();
         heading.setBackground(null);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -500,6 +523,10 @@ final class HomeScreen {
             libraryAction = pill("打开片库", "home-open-source-library", this::openSourceLibrary);
             libraryAction.setVisibility(View.GONE);
             heading.addView(libraryAction, new LinearLayout.LayoutParams(filterSize));
+            if (!a.privateMode && !recommendationOnly) {
+                doubanDiscovery = pill("豆瓣选影", "home-douban-discovery", () -> TvDoubanDiscovery.open(a));
+                heading.addView(doubanDiscovery, new LinearLayout.LayoutParams(filterSize));
+            }
         } else {
             filterToggle = null;
         }
@@ -696,6 +723,10 @@ final class HomeScreen {
         boolean explicitSelection =
                 a.current != null && site.key.equals(a.current.explicitlySelectedHomeSite);
         if (a.current != null) a.current.explicitlySelectedHomeSite = null;
+        if (recommendationOnly) {
+            userFeed.maybeLoad();
+            return;
+        }
         boolean deferred = deferPluginLibrary(curatedHost != null, explicitSelection, site);
         Snapshot saved = state.snapshot != null ? state.snapshot : a.homeData.get(site.key);
         if (saved != null
@@ -938,6 +969,10 @@ final class HomeScreen {
      */
     void switchSiteInPlace(Cms.Site nextSite, int anchorRelTopPx, int fallbackScrollY) {
         if (!active() || nextSite == null) return;
+        if (recommendationOnly) {
+            a.openTvHomeSection("library");
+            return;
+        }
         if (libraryAction != null) libraryAction.setVisibility(View.GONE);
         detachPendingAnchorLayoutListener();
         cancelGrid();
@@ -1205,7 +1240,7 @@ final class HomeScreen {
     boolean resume() {
         if (retainedRoot == null
                 || state == null
-                || (!state.ready
+                || (!recommendationOnly && !state.ready
                         && !(snapshot == null
                                 && libraryAction != null
                                 && libraryAction.getVisibility() == View.VISIBLE))
@@ -1251,7 +1286,7 @@ final class HomeScreen {
         }
         int drawn = state.windowStart;
         for (List<View> row : rows) drawn += row.size();
-        boolean appended = drawn < windowEnd();
+        boolean appended = !recommendationOnly && drawn < windowEnd();
         if (appended) {
             if (alreadyAttached && rows.size() >= 2 && retainedRoot != null) {
                 final int resumeDrawn = drawn;
@@ -1274,14 +1309,19 @@ final class HomeScreen {
             retainedRoot.postDelayed(
                     () -> {
                         if (active() && resumeTicket == ticket) {
-                            resumeMissingPosters(retainedRoot);
+                            if (recommendationOnly) resumeVisibleMissingPosters(retainedRoot);
+                            else resumeMissingPosters(retainedRoot);
                         }
                     },
                     alreadyAttached ? 850L : 16L);
         }
-        updateMore();
-        updateFilterContinueButton();
-        if (curatedFirstShelfRebuilt
+        if (!recommendationOnly) {
+            updateMore();
+            updateFilterContinueButton();
+        } else if (userFeed != null) {
+            userFeed.maybeLoad();
+        }
+        if (recommendationOnly || curatedFirstShelfRebuilt
                 || (appended && !(alreadyAttached && rows.size() >= 2))
                 || !a.isTvDevice()) {
             wireNavigation();
@@ -3044,7 +3084,7 @@ final class HomeScreen {
         return 0L;
     }
 
-    private void buildCuratedShelf(
+    void buildCuratedShelf(
             LinearLayout parent,
             String headingText,
             String tagPrefix,
@@ -3056,7 +3096,7 @@ final class HomeScreen {
 
     // Only the optional TV recommendation shelves change density. The regular grid,
     // original hero, art aspect ratios and history strip keep their existing layout.
-    private boolean doubleCuratedShelves() {
+    boolean doubleCuratedShelves() {
         return a.isTvDevice() && a.prefs.getInt(Prefs.HOME_ROWS, 1) == 2;
     }
 
@@ -3211,7 +3251,7 @@ final class HomeScreen {
         int cardW = curatedShelfPosterWidthDp(posterWidth, twoRows);
         int cardWPx = a.dp(cardW);
         int cardHPx = a.dp(cardW * 1.46f);
-        int count = Math.min(14, items.size());
+        int count = Math.min(tagPrefix.startsWith("home-user-list:") ? 18 : 14, items.size());
         final LinearLayout[] currentColumn = new LinearLayout[1];
         boolean initialHero =
                 firstShelf
@@ -3242,7 +3282,8 @@ final class HomeScreen {
                     TvV17PosterCard.attachDoubanBadge(a, artWrap, item);
                     card.addView(artWrap, new LinearLayout.LayoutParams(cardWPx, cardHPx));
                     int curScrollY = a.scroll == null ? 0 : a.scroll.getScrollY();
-                    if (shouldEagerLoadCuratedCard(a.isTvDevice(), curScrollY, firstShelf, i)) {
+                    if (!tagPrefix.startsWith("home-user-list:")
+                            && shouldEagerLoadCuratedCard(a.isTvDevice(), curScrollY, firstShelf, i)) {
                         art.requestCuratedArt();
                     }
 
@@ -4541,6 +4582,10 @@ final class HomeScreen {
     }
 
     void maybeAutoLoadMore() {
+        if (recommendationOnly) {
+            if (userFeed != null) userFeed.maybeLoad();
+            return;
+        }
         if (!active()
                 || busy
                 || state == null
@@ -4822,6 +4867,7 @@ final class HomeScreen {
                     "home-history:0",
                     "home-curated-movie:0",
                 "home-curated-drama:0",
+                    "home-user-lists-more",
                     "home-tab:0",
                     "source-switcher"
                 };
@@ -4893,7 +4939,7 @@ final class HomeScreen {
         boolean topLabeledDock = topDockActive && a.homeDock.tvTopLabeled;
         int topDockHomeIdx =
                 (topDockActive && a.homeDock.items.length > 0)
-                        ? Math.max(0, Math.min(a.homeDock.homeIndex, a.homeDock.items.length - 1))
+                        ? Math.max(0, Math.min(a.homeDock.selectedIndex, a.homeDock.items.length - 1))
                         : 0;
         int topDockHomeId =
                 (topDockActive && a.homeDock.items.length > 0)
@@ -4917,6 +4963,7 @@ final class HomeScreen {
         firstRowCards.addAll(curatedHistoryCards);
         firstRowCards.addAll(curatedMovieCards);
 
+        int afterRecommendationsId = userFeed == null ? source.getId() : userFeed.first().getId();
         int firstAfterHeroId =
                 !firstRowCards.isEmpty()
                         ? firstRowCards.get(0).getId()
@@ -4924,13 +4971,13 @@ final class HomeScreen {
                                 ? curatedDramaCards.get(0).getId()
                                 : !historyCards.isEmpty()
                                         ? historyCards.get(0).getId()
-                                        : source.getId();
+                                        : afterRecommendationsId;
         int firstAfterMoviesId =
                 !curatedDramaCards.isEmpty()
                         ? curatedDramaCards.get(0).getId()
-                        : !historyCards.isEmpty() ? historyCards.get(0).getId() : source.getId();
+                        : !historyCards.isEmpty() ? historyCards.get(0).getId() : afterRecommendationsId;
         int firstAfterDramasId =
-                !historyCards.isEmpty() ? historyCards.get(0).getId() : source.getId();
+                !historyCards.isEmpty() ? historyCards.get(0).getId() : afterRecommendationsId;
 
         if (curatedHeroBtn != null) {
             curatedHeroBtn.setNextFocusUpId(
@@ -5013,7 +5060,7 @@ final class HomeScreen {
             card.setNextFocusDownId(
                     stackedHistory && i + 1 < historyCards.size()
                             ? historyCards.get(i + 1).getId()
-                            : source.getId());
+                            : afterRecommendationsId);
             if (stackedHistory) {
                 card.setNextFocusLeftId(card.getId());
                 card.setNextFocusRightId(card.getId());
@@ -5025,7 +5072,7 @@ final class HomeScreen {
             allHistory.setNextFocusLeftId(
                     stackedHistory ? allHistory.getId() : lastHistory.getId());
             allHistory.setNextFocusDownId(
-                    stackedHistory ? historyCards.get(0).getId() : source.getId());
+                    stackedHistory ? historyCards.get(0).getId() : afterRecommendationsId);
             if (aboveHistoryId != View.NO_ID) {
                 allHistory.setNextFocusUpId(aboveHistoryId);
                 allHistory.setOnKeyListener(null);
@@ -5033,6 +5080,12 @@ final class HomeScreen {
                 allHistory.setNextFocusUpId(a.homeDock.items[a.homeDock.items.length - 1].getId());
                 allHistory.setOnKeyListener(revealTopBarOnUp);
             }
+        }
+        if (recommendationOnly && userFeed != null) {
+            int above = historyCards.isEmpty() ? aboveHistoryId : historyCards.get(historyCards.size() - 1).getId();
+            userFeed.wire(above != View.NO_ID ? above : topDockHomeId, tvLeftDock,
+                    above == View.NO_ID ? revealTopBarOnUp : null);
+            return;
         }
         int sourceUpId =
                 historyCards.isEmpty()
@@ -5066,6 +5119,16 @@ final class HomeScreen {
             libraryAction.setNextFocusDownId(
                     tabs.isEmpty() ? libraryAction.getId() : selectedTab().getId());
             if (tabs.isEmpty()) source.setNextFocusDownId(libraryAction.getId());
+        }
+        if (doubanDiscovery != null) {
+            View previous = libraryAction != null && libraryAction.getVisibility() == View.VISIBLE
+                    ? libraryAction : filterToggleShown ? filterToggle : source;
+            previous.setNextFocusRightId(doubanDiscovery.getId());
+            doubanDiscovery.setNextFocusLeftId(previous.getId());
+            doubanDiscovery.setNextFocusRightId(doubanDiscovery.getId());
+            doubanDiscovery.setNextFocusUpId(sourceUpId);
+            doubanDiscovery.setNextFocusDownId(selectedTab().getId());
+            doubanDiscovery.setOnKeyListener(historyCards.isEmpty() && aboveHistoryId == View.NO_ID ? revealTopBarOnUp : null);
         }
         int contentDownId =
                 earlier.isShown()
@@ -5295,7 +5358,7 @@ final class HomeScreen {
         return row;
     }
 
-    private void wireDoubleCuratedShelf(List<View> cards, List<View> prefix, boolean leftDock) {
+    void wireDoubleCuratedShelf(List<View> cards, List<View> prefix, boolean leftDock) {
         if (cards.isEmpty()) return;
         List<View> top = curatedVisualRow(cards, false);
         List<View> bottom = curatedVisualRow(cards, true);

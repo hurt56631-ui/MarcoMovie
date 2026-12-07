@@ -16,6 +16,8 @@ final class HomeDock {
     static final int ICON_SETTINGS = 6;
     static final int ICON_HISTORY = 8;
     static final int ICON_SOURCES = 9;
+    static final int ICON_LISTS = 10;
+    static final int ICON_LIBRARY = 11;
 
     static final int TOP_COLLAPSE_THRESHOLD_DP = 72;
     static final int TOP_EXPAND_THRESHOLD_DP = 36;
@@ -48,7 +50,7 @@ final class HomeDock {
     final String[] labels;
     final String[] keys;
     final int[] iconKinds;
-    final int homeIndex;
+    final int homeIndex, selectedIndex;
 
     final boolean bottomMode, topMode, horizontal, tvLeft, tvTopLabeled;
     final TvV17Navigation navigation = new TvV17Navigation();
@@ -168,9 +170,14 @@ final class HomeDock {
         a.chooseOrImport();
     }
 
+    boolean hasModule(String key) {
+        for (String k : keys) if (key.equals(k)) return true;
+        return false;
+    }
+
     void revealTopBarFromUp() {
         if (!tvTopLabeled || items.length == 0) return;
-        int targetIdx = Math.max(0, Math.min(homeIndex, items.length - 1));
+        int targetIdx = Math.max(0, Math.min(selectedIndex, items.length - 1));
         View target = items[targetIdx];
         if (target != null) {
             target.requestFocus();
@@ -179,13 +186,13 @@ final class HomeDock {
     }
 
     static String[] tvNavLabels() {
-        return new String[] {"首页", "片源", "搜索", "历史", "直播", "我的", "网盘", "投屏", "设置"};
+        return new String[] {"首页", "片库", "搜索", "历史", "直播", "我的", "网盘", "投屏", "设置"};
     }
 
     static String[] tvNavKeys() {
         return new String[] {
             "nav-home",
-            "nav-sources",
+            "nav-library",
             "nav-search",
             "nav-history",
             "nav-live",
@@ -281,6 +288,10 @@ final class HomeDock {
         if (tvNav) {
             java.util.List<TvNavConfig.Module> custom =
                     TvNavConfig.visibleModules(TvNavConfig.load(a));
+            if (a.privateMode) {
+                for (int i = custom.size() - 1; i >= 0; i--)
+                    if ("nav-library".equals(custom.get(i).key)) custom.remove(i);
+            }
             labels = new String[custom.size()];
             keys = new String[custom.size()];
             iconKinds = new int[custom.size()];
@@ -317,6 +328,11 @@ final class HomeDock {
                     };
             homeIndex = 0;
         }
+        String section = a.current == null ? "home" : a.current.tvHomeSection;
+        String activeKey = "library".equals(section) ? "nav-library" : "nav-home";
+        int activeIndex = homeIndex;
+        for (int i = 0; i < keys.length; i++) if (activeKey.equals(keys[i])) activeIndex = i;
+        selectedIndex = activeIndex;
         items = new View[labels.length];
         navScale = Prefs.clampNavScale(a.prefs.getInt(Prefs.NAV_SCALE_PERCENT, 100)) / 100f;
         int rawMainBase =
@@ -496,6 +512,10 @@ final class HomeDock {
         }
         Runnable homeAction =
                 () -> {
+                    if (a.isTvDevice() && a.current != null && !"home".equals(a.current.tvHomeSection)) {
+                        a.openTvHomeSection("home");
+                        return;
+                    }
                     if (a.scroll != null) a.smoothHomeScroll(0);
                     View target = a.root.findViewWithTag("home-curated-hero-play");
                     if (target == null || !target.isShown())
@@ -509,7 +529,6 @@ final class HomeDock {
                     if (target != null) target.requestFocus();
                 };
         Runnable searchAction = a::globalSearchDialog;
-        Runnable sourcesAction = this::handleSourceNav;
         Runnable historyAction = () -> a.open(new MainActivity.Screen(a::historyPage), true);
         Runnable liveAction = () -> a.open(new MainActivity.Screen(a::liveSources), true);
         Runnable favoriteAction =
@@ -541,8 +560,8 @@ final class HomeDock {
                 case "nav-home":
                     actions[i] = homeAction;
                     break;
-                case "nav-sources":
-                    actions[i] = sourcesAction;
+                case "nav-library":
+                    actions[i] = () -> a.openTvHomeSection("library");
                     break;
                 case "nav-search":
                     actions[i] = searchAction;
@@ -572,7 +591,7 @@ final class HomeDock {
         }
         for (int i = 0; i < items.length; i++) {
             final int index = i;
-            final boolean isHomeSlot = (i == homeIndex);
+            final boolean isHomeSlot = (i == selectedIndex);
             if (tvTopLabeled) {
                 LinearLayout pillItem = a.row();
                 pillItem.setTag(keys[i]);
@@ -723,7 +742,7 @@ final class HomeDock {
                     if (newFocus != null
                             && !inDock
                             && contains(oldFocus)
-                            && isDescendantOfOwnerRoot(newFocus)) selectLens(items[homeIndex]);
+                            && isDescendantOfOwnerRoot(newFocus)) selectLens(items[selectedIndex]);
                 };
         rail.addOnAttachStateChangeListener(
                 new View.OnAttachStateChangeListener() {
@@ -759,7 +778,7 @@ final class HomeDock {
             } catch (Throwable ignored) {
             }
         }
-        selectLens(items[homeIndex]);
+        selectLens(items[selectedIndex]);
         if (tvLeft) scheduleLeftHide();
     }
 
@@ -1052,14 +1071,14 @@ final class HomeDock {
                 a.current.homeReturnFocus = (String) current.getTag();
             }
         }
-        items[homeIndex].requestFocus();
+        items[selectedIndex].requestFocus();
     }
 
     void selectSection(boolean library) {
         if (!tvLeft && !tvTopLabeled) return;
-        items[homeIndex].setSelected(true);
-        items[homeIndex].invalidate();
-        if (!contains(a.getCurrentFocus())) selectLens(items[homeIndex]);
+        items[selectedIndex].setSelected(true);
+        items[selectedIndex].invalidate();
+        if (!contains(a.getCurrentFocus())) selectLens(items[selectedIndex]);
     }
 
     void setExpanded(boolean value) {
@@ -1220,7 +1239,7 @@ final class HomeDock {
     }
 
     void leftEdge(View view, boolean library) {
-        if (view != null && tvLeft) view.setNextFocusLeftId(items[0].getId());
+        if (view != null && tvLeft) view.setNextFocusLeftId(items[selectedIndex].getId());
     }
 
     boolean key(KeyEvent event) {
@@ -1612,6 +1631,22 @@ final class HomeDock {
                                 p);
                         break;
                     }
+                case ICON_LISTS:
+                    for (int line = -1; line <= 1; line++) {
+                        float y = cy + line * r * 0.55f;
+                        c.drawCircle(cx - r * 0.67f, y, r * 0.07f, p);
+                        c.drawLine(cx - r * 0.34f, y, cx + r * 0.75f, y, p);
+                    }
+                    break;
+                case ICON_LIBRARY:
+                    for (int row = -1; row <= 1; row += 2) {
+                        for (int col = -1; col <= 1; col += 2) {
+                            float x = cx + col * r * 0.39f, y = cy + row * r * 0.39f;
+                            box.set(x - r * 0.27f, y - r * 0.27f, x + r * 0.27f, y + r * 0.27f);
+                            c.drawRoundRect(box, r * 0.07f, r * 0.07f, p);
+                        }
+                    }
+                    break;
                 case ICON_SOURCES:
                     {
                         float dx = r * 0.78f;
