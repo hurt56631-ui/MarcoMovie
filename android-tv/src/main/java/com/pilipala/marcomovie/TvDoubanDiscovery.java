@@ -176,6 +176,7 @@ final class TvDoubanDiscovery {
                 if (arr == null) arr = root.optJSONArray("subjects");
                 if (arr == null) arr = root.optJSONArray("items");
                 if (arr == null) arr = root.optJSONArray("works");
+                if (arr == null) arr = root.optJSONArray("interests");
                 if (arr == null) arr = root.optJSONArray("recommendations");
                 if (arr == null) arr = root.optJSONArray("suggestions");
                 JSONObject data = root.optJSONObject("data");
@@ -183,6 +184,7 @@ final class TvDoubanDiscovery {
                     arr = data.optJSONArray("items");
                     if (arr == null) arr = data.optJSONArray("subjects");
                     if (arr == null) arr = data.optJSONArray("suggestions");
+                    if (arr == null) arr = data.optJSONArray("interests");
                 }
             }
             if (arr == null) return new Result(out, false, 0);
