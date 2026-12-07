@@ -11,6 +11,66 @@ final class VideoFilters {
     static final String[] DIMENSIONS = {"class", "area", "year"};
     static final String[] LABELS = {"类型", "国家 / 地区", "年份"};
     private static final int MAX_REMOTE_GROUPS = 8;
+    static final String LOCAL_ORDER = "__local_order";
+
+    static boolean isOrderGroup(Definition def) {
+        String k = def.key.toLowerCase(Locale.ROOT);
+        return "by".equals(k) || "sort".equals(k) || "sort_by".equals(k)
+                || "order".equals(k) || "orderby".equals(k) || "order_by".equals(k)
+                || def.label.contains("排序");
+    }
+
+    /** Source-advertised order stays server-side; otherwise offer explicit loaded-item order. */
+    static void addLocalOrderIfNeeded(List<Definition> defs) {
+        for (Definition d : defs) if (d.remote && isOrderGroup(d)) return;
+        for (Iterator<Definition> it = defs.iterator(); it.hasNext();) {
+            if (isOrderGroup(it.next())) it.remove();
+        }
+        Definition d = new Definition(LOCAL_ORDER, LOCAL_ORDER, "排序（已加载）", false);
+        d.choices.clear();
+        d.choices.add(new Choice("默认", ""));
+        d.choices.add(new Choice("年份从新到旧", "year_desc"));
+        d.choices.add(new Choice("年份从旧到新", "year_asc"));
+        d.choices.add(new Choice("评分从高到低", "score_desc"));
+        d.choices.add(new Choice("片名 A-Z", "name_asc"));
+        defs.add(d);
+    }
+
+    static String localOrder(Map<String, String> selections) {
+        if (selections == null) return "";
+        String value = selections.get(LOCAL_ORDER);
+        return value == null ? "" : value;
+    }
+
+    private static int yearOf(Cms.Video v) {
+        if (v == null || v.year == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(?:18|19|20|21)\\d{2}\\b").matcher(v.year);
+        return m.find() ? Integer.parseInt(m.group()) : 0;
+    }
+
+    static void sortLoaded(List<Cms.Video> videos, String order) {
+        if (videos == null || order == null || order.isEmpty()) return;
+        if ("year_desc".equals(order) || "year_asc".equals(order)) {
+            final boolean descending = "year_desc".equals(order);
+            Collections.sort(videos, (a, b) -> {
+                int x = yearOf(a), y = yearOf(b);
+                if (x == 0 || y == 0) return x == y ? 0 : x == 0 ? 1 : -1;
+                return descending ? Integer.compare(y, x) : Integer.compare(x, y);
+            });
+        } else if ("score_desc".equals(order)) {
+            Collections.sort(videos, (a, b) -> Double.compare(
+                    Cms.parseValidDoubanScore(b == null ? "" : b.doubanScore),
+                    Cms.parseValidDoubanScore(a == null ? "" : a.doubanScore)));
+        } else if ("name_asc".equals(order)) {
+            final java.text.Collator collator = java.text.Collator.getInstance(Locale.SIMPLIFIED_CHINESE);
+            Collections.sort(videos, (a, b) -> {
+                String x = a == null || a.title == null ? "" : a.title.trim();
+                String y = b == null || b.title == null ? "" : b.title.trim();
+                if (x.isEmpty() || y.isEmpty()) return x.isEmpty() == y.isEmpty() ? 0 : x.isEmpty() ? 1 : -1;
+                return collator.compare(x, y);
+            });
+        }
+    }
 
     static final class Choice {
         final String label, value;
@@ -353,7 +413,7 @@ final class VideoFilters {
         for (Definition def : definitions) {
             if (excludedDimension != null && excludedDimension.equals(def.dimension)) continue;
             String value = selected.get(def.dimension);
-            if (!def.remote && value != null && !value.isEmpty()) return true;
+            if (!def.remote && !LOCAL_ORDER.equals(def.dimension) && value != null && !value.isEmpty()) return true;
         }
         return false;
     }
@@ -574,6 +634,7 @@ final class VideoFilters {
                             continue;
                         }
                     }
+                    if (LOCAL_ORDER.equals(def.dimension)) continue;
                     if (!matchesVideo(video, def.labelFor(value), def.dimension)) {
                         match = false;
                         break;
