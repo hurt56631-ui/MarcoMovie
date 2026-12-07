@@ -38,6 +38,7 @@ final class TvDoubanAccount {
     private static final String REFERER = "https://m.douban.com/movie";
     private static final String PREF_FILE = "douban_local_account";
     private static final String ACCOUNT = "account_encrypted";
+    private static final String REVISION = "account_revision";
     private static final int PAGE = 20;
     private static final int MAX_BODY = 1024 * 1024;
     private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(
@@ -51,6 +52,45 @@ final class TvDoubanAccount {
 
     private static SharedPreferences store(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE);
+    }
+
+    // Non-secret revision, changed atomically with the encrypted account. Home uses it
+    // to invalidate even retained poster trees after a switch or logout.
+    static long revision(Context context) {
+        return store(context).getLong(REVISION, 0L);
+    }
+
+    static final class Suggestions {
+        final List<Cms.Video> items;
+        final boolean withSession;
+        Suggestions(List<Cms.Video> items, boolean withSession) {
+            this.items = items;
+            this.withSession = withSession;
+        }
+    }
+
+    /** Read on a worker, with a fixed host. Public fallback never carries account data. */
+    static Suggestions homeSuggestions(Context context, boolean movie, int count) {
+        String route = (movie ? "movie" : "tv") + "/suggestion?start=0&count="
+                + Math.max(1, Math.min(20, count)) + "&new_struct=1&with_review=1";
+        try {
+            Account account = load(context);
+            if (!account.session.isEmpty() && validSession(account.session)) {
+                String token = ck(account.session);
+                String privateRoute = route + (token.isEmpty() ? "" : "&ck=" + encode(token));
+                TvDoubanDiscovery.Result result = TvDoubanDiscovery.parse(
+                        read(privateRoute, account.session), movie);
+                if (result.available && !result.items.isEmpty())
+                    return new Suggestions(result.items, true);
+            }
+        } catch (Exception ignored) {
+            // A missing/invalidated local key must not block the anonymous home feed.
+        }
+        if (Thread.currentThread().isInterrupted())
+            return new Suggestions(new ArrayList<>(), false);
+        TvDoubanDiscovery.Result publicResult = TvDoubanDiscovery.parse(
+                TvCuratedHome.httpGet(BASE + route, REFERER), movie);
+        return new Suggestions(publicResult.items, false);
     }
 
     private static final class Account {
@@ -133,15 +173,10 @@ final class TvDoubanAccount {
         TvFeaturedLists.addControl(a, interests, a.button("看过", "douban-done", () -> openList(a, "done", 0, true)));
         a.body.addView(interests);
         a.gap(a.body, 14);
-        a.body.addView(a.text("观影推荐", 18, MainActivity.WHITE));
-        LinearLayout suggestions = a.row();
-        TvFeaturedLists.addControl(a, suggestions, a.button("电影推荐", "douban-movie", () -> openList(a, "movie", 0, true)));
-        TvFeaturedLists.addControl(a, suggestions, a.button("剧集推荐", "douban-tv", () -> openList(a, "tv", 0, true)));
-        a.body.addView(suggestions);
+        a.paragraph("电影和剧集推荐已移至首页。配置本人有效会话后，首页将请求猜你喜欢；无法读取时回退到普通推荐。");
         List<List<View>> rows = new ArrayList<>();
         TvOrderedFocus.tree(rows, settings);
         TvOrderedFocus.tree(rows, interests);
-        TvOrderedFocus.tree(rows, suggestions);
         TvOrderedFocus.wire(rows);
     }
 
@@ -214,7 +249,9 @@ final class TvDoubanAccount {
                     data.put("session", value);
                     // No plaintext fallback, even on devices without a working keystore.
                     String encrypted = SecureStorage.encrypt(data.toString());
-                    if (encrypted.isEmpty() || !store(context).edit().putString(ACCOUNT, encrypted).commit())
+                    if (encrypted.isEmpty() || !store(context).edit()
+                            .putString(ACCOUNT, encrypted)
+                            .putLong(REVISION, revision(context) + 1L).commit())
                         throw new IllegalStateException("Unable to persist encrypted account");
                     saved(a, screen, "本机配置已保存，尚未验证会话");
                 } catch (Exception e) {
@@ -232,7 +269,8 @@ final class TvDoubanAccount {
         Context context = a.getApplicationContext();
         try {
             IO.execute(() -> {
-                boolean ok = store(context).edit().remove(ACCOUNT).commit();
+                boolean ok = store(context).edit().remove(ACCOUNT)
+                        .putLong(REVISION, revision(context) + 1L).commit();
                 saved(a, screen, ok ? "本机豆瓣配置已清除" : "清除失败，请重试");
             });
         } catch (RejectedExecutionException busy) {

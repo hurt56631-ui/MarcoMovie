@@ -5173,6 +5173,11 @@ final class HomeScreen {
         }
         if (recommendationOnly && userFeed != null) {
             int above = historyCards.isEmpty() ? aboveHistoryId : historyCards.get(historyCards.size() - 1).getId();
+            if (historyCards.isEmpty() && doubleCuratedShelves()) {
+                List<View> shelf = !curatedDramaCards.isEmpty() ? curatedDramaCards : curatedMovieCards;
+                List<View> bottom = curatedVisualRow(shelf, true);
+                if (!bottom.isEmpty()) above = bottom.get(0).getId();
+            }
             userFeed.wire(above != View.NO_ID ? above : topDockHomeId, tvLeftDock,
                     above == View.NO_ID ? revealTopBarOnUp : null);
             return;

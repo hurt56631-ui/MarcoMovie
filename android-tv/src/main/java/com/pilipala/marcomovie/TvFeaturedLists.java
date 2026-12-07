@@ -35,8 +35,10 @@ final class TvFeaturedLists {
                 }
             };
     private static long cacheDay = -1;
-    private static long suggestionTime;
-    private static List<Cms.Video> suggestions = Collections.emptyList();
+    private static long suggestionRevision = Long.MIN_VALUE;
+    private static final long[] SUGGESTION_TIMES = new long[2];
+    private static final TvDoubanAccount.Suggestions[] SUGGESTIONS =
+            new TvDoubanAccount.Suggestions[2];
     private static final Map<String, List<TvUserListData.ListInfo>> DISCOVERY = new LinkedHashMap<>();
     private static final String[] HOME_CATEGORIES = {
         "all", "selected", "high_score", "classical", "dark_horse", "prize",
@@ -76,18 +78,27 @@ final class TvFeaturedLists {
         return result;
     }
 
-    // Anonymous recommendations are deliberately separate from authenticated account data.
-    // This endpoint is undocumented; failure must never block the original home feed.
-    private static List<Cms.Video> publicSuggestions() {
+    // IO-thread confined, memory-only, one entry per type and account revision.
+    // No user credentials or personalized response are written into the public cache.
+    private static TvDoubanAccount.Suggestions suggestions(
+            android.content.Context context, int type, long revision) {
+        if (suggestionRevision != revision) {
+            suggestionRevision = revision;
+            java.util.Arrays.fill(SUGGESTION_TIMES, 0L);
+            java.util.Arrays.fill(SUGGESTIONS, null);
+        }
         long now = android.os.SystemClock.elapsedRealtime();
-        if (suggestionTime != 0 && now - suggestionTime < 15 * 60 * 1000L) return suggestions;
-        String raw = TvCuratedHome.httpGet("https://m.douban.com/rexxar/api/v2/movie/suggestion"
-                + "?new_struct=1&with_review=1&for_mobile=1&start=0&count=12",
-                "https://m.douban.com/movie/");
-        TvDoubanDiscovery.Result result = TvDoubanDiscovery.parse(raw, true);
-        suggestions = new ArrayList<>(result.items.subList(0, Math.min(12, result.items.size())));
-        suggestionTime = now;
-        return suggestions;
+        TvDoubanAccount.Suggestions hit = SUGGESTIONS[type];
+        if (hit != null && now - SUGGESTION_TIMES[type] < 15 * 60 * 1000L) return hit;
+        TvDoubanAccount.Suggestions result = TvDoubanAccount.homeSuggestions(context, type == 0, 12);
+        List<Cms.Video> limited = new ArrayList<>(
+                result.items.subList(0, Math.min(12, result.items.size())));
+        result = new TvDoubanAccount.Suggestions(limited, result.withSession);
+        if (TvDoubanAccount.revision(context) == revision && !limited.isEmpty()) {
+            SUGGESTIONS[type] = result;
+            SUGGESTION_TIMES[type] = now;
+        }
+        return result;
     }
 
     /** Build one shelf only when the viewer approaches the existing end of the home feed.
@@ -104,7 +115,12 @@ final class TvFeaturedLists {
         final List<String> categories = new ArrayList<>();
         final long day = System.currentTimeMillis() / DAY;
         int categoryIndex, failures;
-        boolean loading, exhausted, suggestionAttempted;
+        boolean loading, exhausted;
+        final List<LinearLayout> suggestionHosts = new ArrayList<>();
+        final List<List<View>> suggestionRows = new ArrayList<>();
+        final java.util.Set<String> suggestedIds = new java.util.HashSet<>();
+        long accountRevision = Long.MIN_VALUE;
+        int suggestionIndex;
         long retryAfter;
         int nextPage;
         String currentCategory;
@@ -121,7 +137,8 @@ final class TvFeaturedLists {
             footer.setGravity(Gravity.CENTER);
             more = a.button("加载更多精选片单", "home-user-lists-more", () -> {
                 if (loading) return;
-                if (exhausted) {
+                syncAccount();
+                if (exhausted && suggestionIndex >= 2) {
                     a.open(new MainActivity.Screen(() -> show(a)), true);
                     return;
                 }
@@ -138,6 +155,60 @@ final class TvFeaturedLists {
 
         View first() { return rows.isEmpty() ? more : rows.get(0).get(0); }
 
+        // Also runs when the original home tree is reattached after account configuration.
+        private void syncAccount() {
+            long current = TvDoubanAccount.revision(a);
+            if (current == accountRevision) return;
+            accountRevision = current;
+            suggestionIndex = 0;
+            suggestedIds.clear();
+            for (LinearLayout shelf : suggestionHosts) parent.removeView(shelf);
+            rows.removeAll(suggestionRows);
+            suggestionHosts.clear();
+            suggestionRows.clear();
+            home.wireNavigation();
+        }
+
+        private List<Cms.Video> filterSuggestions(List<Cms.Video> items) {
+            java.util.Set<String> excluded = new java.util.HashSet<>(suggestedIds);
+            if (home.curatedCatalog != null) {
+                for (Cms.Video v : home.curatedCatalog.hotMovies) excluded.add(v.doubanId);
+                for (Cms.Video v : home.curatedCatalog.hotDramas) excluded.add(v.doubanId);
+            }
+            List<Cms.Video> fresh = new ArrayList<>();
+            for (Cms.Video item : items) {
+                if (item != null && excluded.add(item.doubanId)) fresh.add(item);
+            }
+            return fresh;
+        }
+
+        private void appendSuggestion(int type, TvDoubanAccount.Suggestions recommendation, boolean forced) {
+            List<Cms.Video> fresh = filterSuggestions(recommendation.items);
+            if (fresh.isEmpty()) return;
+            for (Cms.Video item : fresh) suggestedIds.add(item.doubanId);
+            LinearLayout shelf = a.vertical();
+            shelf.setClipChildren(false);
+            shelf.setClipToPadding(false);
+            // Movie recommendations, then TV recommendations, then selected public lists.
+            int index = suggestionRows.size();
+            parent.addView(shelf, index, new LinearLayout.LayoutParams(-1, -2));
+            List<View> cards = new ArrayList<>();
+            String kind = type == 0 ? "电影" : "剧集";
+            String title = (recommendation.withSession ? "猜你喜欢 · " : "豆瓣推荐 · ") + kind;
+            home.buildCuratedShelf(shelf, title, "home-douban-suggestion:" + type,
+                    fresh, cards, false);
+            a.gap(shelf, 20);
+            if (cards.isEmpty()) {
+                parent.removeView(shelf);
+                return;
+            }
+            suggestionHosts.add(shelf);
+            suggestionRows.add(cards);
+            rows.add(index, cards);
+            home.wireNavigation();
+            if (forced && more.hasFocus()) cards.get(0).requestFocus();
+        }
+
         boolean valid() {
             return home.active() && !a.privateMode && a.current != null
                     && a.current.retainedHome == home && parent.isAttachedToWindow();
@@ -146,6 +217,7 @@ final class TvFeaturedLists {
         void maybeLoad() {
             // Post until layout has real coordinates; no startup work while the footer is off-screen.
             if (valid() && a.scroll != null) {
+                syncAccount();
                 if (a.scroll.getHeight() <= 0 || footer.getHeight() <= 0) {
                     footer.postDelayed(() -> maybeLoad(false), 240);
                 } else maybeLoad(false);
@@ -153,53 +225,48 @@ final class TvFeaturedLists {
         }
 
         private void maybeLoad(boolean forced) {
-            if (!valid() || loading || exhausted || rows.size() >= HOME_SHELF_LIMIT
-                    || (!forced && (home.isNavigating() || android.os.SystemClock.uptimeMillis() < retryAfter))) return;
+            if (!valid() || a.scroll == null) return;
+            syncAccount();
+            boolean wantSuggestion = suggestionIndex < 2;
+            if (loading || (!wantSuggestion && (exhausted
+                    || rows.size() - suggestionRows.size() >= HOME_SHELF_LIMIT))
+                    || (!forced && (home.isNavigating()
+                        || (!wantSuggestion && android.os.SystemClock.uptimeMillis() < retryAfter)))) return;
             if (!forced) {
                 int[] f = new int[2], v = new int[2];
-                footer.getLocationOnScreen(f);
+                // Fetch at the insertion boundary, not the end of already loaded public lists.
+                View boundary = wantSuggestion && suggestionRows.size() < parent.getChildCount()
+                        ? parent.getChildAt(suggestionRows.size()) : footer;
+                boundary.getLocationOnScreen(f);
                 a.scroll.getLocationOnScreen(v);
-                if (footer.getHeight() <= 0 || f[1] > v[1] + a.scroll.getHeight() + a.dp(220)) return;
+                if (boundary.getHeight() <= 0 || f[1] > v[1] + a.scroll.getHeight() + a.dp(220)) return;
             }
             loading = true;
-            more.setText("正在加载精选片单…");
-            if (!suggestionAttempted) {
-                suggestionAttempted = true;
+            if (wantSuggestion) {
+                final int type = suggestionIndex;
+                final long revision = accountRevision;
+                more.setText("正在加载豆瓣推荐…");
                 IO.execute(() -> {
-                    List<Cms.Video> recommended = publicSuggestions();
+                    TvDoubanAccount.Suggestions recommended = suggestions(a.getApplicationContext(), type, revision);
                     a.ui.post(() -> {
                         loading = false;
                         if (!valid()) return;
-                        if (!recommended.isEmpty()) {
-                            // Do not duplicate the current popular-movie/drama shelves.
-                            java.util.Set<String> hot = new java.util.HashSet<>();
-                            if (home.curatedCatalog != null) {
-                                for (Cms.Video v : home.curatedCatalog.hotMovies) hot.add(v.doubanId);
-                                for (Cms.Video v : home.curatedCatalog.hotDramas) hot.add(v.doubanId);
-                            }
-                            List<Cms.Video> fresh = new ArrayList<>();
-                            for (Cms.Video v : recommended) if (!hot.contains(v.doubanId)) fresh.add(v);
-                            if (!fresh.isEmpty()) {
-                                LinearLayout shelf = a.vertical();
-                                shelf.setClipChildren(false);
-                                shelf.setClipToPadding(false);
-                                parent.addView(shelf, parent.indexOfChild(footer), new LinearLayout.LayoutParams(-1, -2));
-                                List<View> cards = new ArrayList<>();
-                                rows.add(cards);
-                                home.buildCuratedShelf(shelf, "豆瓣推荐", "home-douban-suggestion", fresh, cards, false);
-                                a.gap(shelf, 20);
-                                home.wireNavigation();
-                                if (forced && more.hasFocus() && !cards.isEmpty()) cards.get(0).requestFocus();
-                                more.setText("加载更多精选片单");
-                                return;
-                            }
+                        syncAccount();
+                        if (revision != accountRevision) {
+                            more.setText("加载更多精选片单");
+                            maybeLoad(false);
+                            return;
                         }
+                        suggestionIndex = type + 1;
+                        appendSuggestion(type, recommended, forced);
                         more.setText("加载更多精选片单");
-                        maybeLoad(forced);
+                        // Preserve focus while the next request is gated by its own visible boundary.
+                        parent.post(() -> maybeLoad(false));
                     });
                 });
                 return;
             }
+            more.setText("正在加载精选片单…");
             IO.execute(() -> {
                 TvUserListData.ListInfo selected = null;
                 List<Cms.Video> items = Collections.emptyList();
@@ -237,7 +304,7 @@ final class TvFeaturedLists {
                         home.buildCuratedShelf(shelf, result.title, "home-user-list:" + result.id,
                                 videos, cards, false);
                         a.gap(shelf, 20);
-                        exhausted = done || rows.size() >= HOME_SHELF_LIMIT;
+                        exhausted = done || rows.size() - suggestionRows.size() >= HOME_SHELF_LIMIT;
                         if (forced && more.hasFocus() && !cards.isEmpty()) {
                             cards.get(0).requestFocus();
                         }
@@ -257,37 +324,28 @@ final class TvFeaturedLists {
         }
 
         void wire(int above, boolean leftDock, View.OnKeyListener reveal) {
-            int previous = above;
-            for (int r = 0; r < rows.size(); r++) {
-                List<View> cards = rows.get(r);
+            List<List<View>> visualRows = new ArrayList<>();
+            for (List<View> cards : rows) {
                 if (cards.isEmpty()) continue;
-                int next = more.getId();
-                for (int n = r + 1; n < rows.size(); n++) {
-                    if (!rows.get(n).isEmpty()) { next = rows.get(n).get(0).getId(); break; }
-                }
-                home.horizontal(cards);
-                for (View v : cards) {
-                    v.setNextFocusUpId(previous == View.NO_ID ? v.getId() : previous);
-                    v.setNextFocusDownId(next);
-                    if (previous == View.NO_ID) v.setOnKeyListener(reveal);
-                }
                 if (home.doubleCuratedShelves()) {
-                    home.wireDoubleCuratedShelf(cards, Collections.emptyList(), leftDock);
+                    List<View> top = HomeScreen.curatedVisualRow(cards, false);
                     List<View> bottom = HomeScreen.curatedVisualRow(cards, true);
-                    previous = bottom.isEmpty() ? cards.get(0).getId() : bottom.get(0).getId();
-                } else {
-                    if (leftDock) a.homeDock.leftEdge(cards.get(0), false);
-                    previous = cards.get(0).getId();
-                }
+                    if (!top.isEmpty()) visualRows.add(top);
+                    if (!bottom.isEmpty()) visualRows.add(bottom);
+                } else visualRows.add(cards);
             }
-            more.setNextFocusUpId(previous == View.NO_ID ? more.getId() : previous);
-            all.setNextFocusUpId(more.getNextFocusUpId());
-            more.setNextFocusRightId(all.getId());
-            all.setNextFocusLeftId(more.getId());
-            more.setNextFocusDownId(more.getId());
-            all.setNextFocusDownId(all.getId());
-            if (leftDock) a.homeDock.leftEdge(more, false);
-            if (previous == View.NO_ID) { more.setOnKeyListener(reveal); all.setOnKeyListener(reveal); }
+            List<View> footerRow = new ArrayList<>();
+            footerRow.add(more);
+            footerRow.add(all);
+            visualRows.add(footerRow);
+            TvOrderedFocus.wire(visualRows);
+            List<View> firstRow = visualRows.get(0);
+            for (View view : firstRow) {
+                view.setNextFocusUpId(above == View.NO_ID ? view.getId() : above);
+                if (above == View.NO_ID) view.setOnKeyListener(reveal);
+            }
+            if (leftDock) for (List<View> row : visualRows)
+                a.homeDock.leftEdge(row.get(0), false);
         }
     }
 
