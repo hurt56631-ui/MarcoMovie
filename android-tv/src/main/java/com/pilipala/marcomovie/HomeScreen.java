@@ -578,7 +578,7 @@ final class HomeScreen {
         }
         inlineFilters = new InlineFilters(this);
         libraryParent.addView(inlineFilters, new LinearLayout.LayoutParams(-1, -2));
-        status = a.text("正在整理片单…", 13, MainActivity.MUTED);
+        status = a.text("正在加载片库…", 13, MainActivity.MUTED);
         status.setPadding(a.dp(4), a.dp(12), 0, a.dp(12));
         libraryParent.addView(status);
         earlier =
@@ -811,6 +811,7 @@ final class HomeScreen {
     }
 
     private void offerSourceLibrary() {
+        if (libraryAction == null || filterToggle == null || status == null) return;
         if (snapshot == null) {
             status.setVisibility(View.GONE);
             filterToggle.setVisibility(View.GONE);
@@ -825,7 +826,8 @@ final class HomeScreen {
     }
 
     private void openSourceLibrary() {
-        if (!active() || busy || libraryAction.getVisibility() != View.VISIBLE) return;
+        if (!active() || busy || libraryAction == null || filterToggle == null
+                || libraryAction.getVisibility() != View.VISIBLE) return;
         if (libraryAction.hasFocus()) source.requestFocus();
         libraryAction.setVisibility(View.GONE);
         filterToggle.setVisibility(
@@ -1460,7 +1462,7 @@ final class HomeScreen {
         if (reqSite == null) return;
         busy = true;
         status.setVisibility(View.VISIBLE);
-        status.setText("正在整理片单…");
+        status.setText("正在加载片库…");
         more.setVisibility(View.GONE);
         final int reqGeneration = ticket;
         final int token = ++request;
@@ -2899,11 +2901,13 @@ final class HomeScreen {
         LinearLayout.LayoutParams dotsLp = new LinearLayout.LayoutParams(-2, -2);
         dotsLp.leftMargin = a.dp(18);
         actionRow.addView(dotsRow, dotsLp);
+        if (fixedHero()) dotsRow.setVisibility(View.GONE);
 
         final TextView swipeHint = a.text("◀ ▶ 切换热门", 11.5f, 0xaaebebf5);
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(-2, -2);
         shLp.leftMargin = a.dp(14);
         actionRow.addView(swipeHint, shLp);
+        swipeHint.setVisibility(View.GONE);
 
         info.addView(actionRow, new LinearLayout.LayoutParams(-2, -2));
         hero.addView(info, new FrameLayout.LayoutParams(-1, -1));
@@ -3159,8 +3163,12 @@ final class HomeScreen {
         return twoRows ? Math.max(100, Math.round(original * 0.86f)) : original;
     }
 
+    private int curatedPosterWidth(boolean twoRows) {
+        return fixedHero() ? libraryPosterWidth : curatedShelfPosterWidthDp(posterWidth, twoRows);
+    }
+
     private int curatedShelfHeightEstimateDp() {
-        return Math.round(curatedShelfPosterWidthDp(posterWidth, doubleCuratedShelves()) * 1.46f
+        return Math.round(curatedPosterWidth(doubleCuratedShelves()) * (fixedHero() ? 1.5f : 1.46f)
                 + 42) * (doubleCuratedShelves() ? 2 : 1);
     }
 
@@ -3302,9 +3310,9 @@ final class HomeScreen {
                         }
                     }
                 });
-        int cardW = curatedShelfPosterWidthDp(posterWidth, twoRows);
+        int cardW = curatedPosterWidth(twoRows);
         int cardWPx = a.dp(cardW);
-        int cardHPx = a.dp(cardW * 1.46f);
+        int cardHPx = a.dp(cardW * (fixedHero() ? 1.5f : 1.46f));
         int count = Math.min(tagPrefix.startsWith("home-user-list:") ? 18 : 14, items.size());
         final LinearLayout[] currentColumn = new LinearLayout[1];
         boolean initialHero =
@@ -3323,6 +3331,7 @@ final class HomeScreen {
                     final int itemIdx = i;
                     final Cms.Video item = items.get(i);
                     LinearLayout card = a.vertical();
+                    if (fixedHero()) TvV17PosterCard.useLibraryFocusScale(card);
                     TvV17PosterCard.padHomePoster(a, card, cardWPx, cardHPx);
                     card.setGravity(Gravity.CENTER_HORIZONTAL);
                     card.setClipChildren(false);
@@ -4596,7 +4605,7 @@ final class HomeScreen {
     }
 
     void updateEarlier() {
-        if (state == null) return;
+        if (state == null || earlier == null) return;
         // Hiding the pressed button before its destination receives focus can select a category.
         if (state.windowStart > 0) earlier.setVisibility(View.VISIBLE);
         else if (!earlier.hasFocus()) earlier.setVisibility(View.GONE);
@@ -4604,6 +4613,7 @@ final class HomeScreen {
 
     /** Keeps "加载更多" hidden during normal browsing (only shown as retry on failure). */
     void updateMore() {
+        if (more == null || earlier == null) return;
         updateEarlier();
         if (state != null
                 && (state.categoryFailed
@@ -4666,9 +4676,12 @@ final class HomeScreen {
 
     // Keep three complete rows within the full TV viewport, including titles, focus insets
     // and row spacing. The original hero and recommended shelves do not use this budget.
+    // Compact title and gutters free four dp per row for slightly larger artwork.
+    static final int FULL_LIBRARY_ROW_CHROME_DP = 50;
+
     static int fullLibraryPosterCapDp(int viewportHeightDp) {
         int rowBudget = Math.max(0, viewportHeightDp - 48) / 3;
-        return Math.max(36, (int) ((rowBudget - 54) / 1.5f));
+        return Math.max(36, (int) ((rowBudget - FULL_LIBRARY_ROW_CHROME_DP) / 1.5f));
     }
 
     static int fullLibraryColumns(float widthDp, int posterCap, int originalColumns) {
@@ -4702,7 +4715,8 @@ final class HomeScreen {
                 row.setGravity(Gravity.TOP);
                 row.setClipChildren(false);
                 row.setClipToPadding(false);
-                row.setPadding(0, a.dp(6), 0, a.dp(compactLibraryGrid() ? 10 : 22));
+                row.setPadding(0, a.dp(compactLibraryGrid() ? 4 : 6), 0,
+                        a.dp(compactLibraryGrid() ? 8 : 22));
                 content.addView(row);
                 focusRow = new ArrayList<>();
                 rows.add(focusRow);
@@ -4739,6 +4753,12 @@ final class HomeScreen {
             updateMore();
             updateFilterContinueButton();
             wireGridRowsFrom(Math.max(0, rows.size() - 1));
+            if (libraryOnly && content != null) {
+                final int posterEpoch = gridEpoch;
+                content.postOnAnimation(() -> {
+                    if (active() && posterEpoch == gridEpoch) resumeVisibleMissingPosters(content);
+                });
+            }
             if (restore
                     && a.current != null
                     && a.current.focus != null
@@ -4783,7 +4803,7 @@ final class HomeScreen {
         TextView title = a.text(video.title, 13, 0xffc8c8d0);
         single(title);
         title.setPadding(a.dp(2), a.dp(7), a.dp(2), 0);
-        card.addView(title, new LinearLayout.LayoutParams(-1, a.dp(27)));
+        card.addView(title, new LinearLayout.LayoutParams(-1, a.dp(compactLibraryGrid() ? 25 : 27)));
         focusable(card, "home-video:" + index);
         if (a.isTvDevice()) {
             TvV17PosterCard.focus(a, card, title, false);
@@ -4999,6 +5019,9 @@ final class HomeScreen {
     }
 
     void wireNavigation(int firstRow) {
+        // Deferred shelf builders can finish before the catalogue controls exist.
+        // The final show() pass always wires the fully constructed hierarchy.
+        if (a.root == null || source == null || earlier == null || more == null) return;
         View nav = a.root.findViewWithTag("nav-home");
         if (nav != null && nav.getId() == View.NO_ID) nav.setId(View.generateViewId());
         boolean tvLeftDock = a.homeDock != null && a.homeDock.tvLeft;

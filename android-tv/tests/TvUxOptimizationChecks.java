@@ -70,7 +70,7 @@ public final class TvUxOptimizationChecks {
             int columns = HomeScreen.fullLibraryColumns(width, cap, 5);
             int poster = HomeScreen.fullLibraryCellPosterWidthDp(width, columns, cap);
             check(poster > 0 && columns >= 5, "Full-library portrait grid remains readable");
-            check(3 * (Math.round(poster * 1.5f) + 54) <= height - 48,
+            check(3 * (Math.round(poster * 1.5f) + HomeScreen.FULL_LIBRARY_ROW_CHROME_DP) <= height - 48,
                     "Three complete full-library rows fit the TV height budget");
             check(columns * (poster + 8) + (columns - 1) * 14 <= width,
                     "Full-library cards fit horizontally without changing aspect ratio");
