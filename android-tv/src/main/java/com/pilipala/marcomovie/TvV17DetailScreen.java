@@ -516,6 +516,9 @@ final class TvV17DetailScreen {
         // Full-bleed cinema backdrop with Apple TV+ left-aligned directional vignette
         cover = new ImmersivePoster(a, "detail-cover");
         cover.immersiveMode = true;
+        // Keep artwork decoding and ambient sampling attached, but never show a portrait card.
+        cover.setAlpha(0f);
+        cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         cover.setVideoIdentity(site.key, video);
         SeriesScrapeStore.OverrideRecord initScrapeOv =
                 SeriesScrapeStore.load(a, site.key, video.id, video.title, video.year);
@@ -611,6 +614,11 @@ final class TvV17DetailScreen {
         topBarContainer.setPadding(a.dp(sidePadDp), a.dp(18), a.dp(sidePadDp), a.dp(10));
         back = DetailScreen.glassNavButton(a, "‹ 返回", "detail-back", false, actions::back);
         back.setId(View.generateViewId());
+        // Preserve the original 66dp breathing space and scrim; use the remote/system Back key.
+        back.setVisibility(View.INVISIBLE);
+        back.setFocusable(false);
+        back.setClickable(false);
+        back.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         topBarContainer.addView(
                 back,
                 new FrameLayout.LayoutParams(
@@ -2213,17 +2221,8 @@ final class TvV17DetailScreen {
                                 ? tier3GridRows.get(0).get(0).getId()
                                 : View.NO_ID;
 
-        int belowBackId =
-                synopsisMoreBtn.getVisibility() == View.VISIBLE
-                        ? synopsisMoreBtn.getId()
-                        : primaryEntryId;
-        back.setNextFocusUpId(back.getId());
-        back.setNextFocusLeftId(back.getId());
-        back.setNextFocusRightId(back.getId());
-        back.setNextFocusDownId(belowBackId);
-
         if (synopsisMoreBtn.getVisibility() == View.VISIBLE) {
-            synopsisMoreBtn.setNextFocusUpId(back.getId());
+            synopsisMoreBtn.setNextFocusUpId(synopsisMoreBtn.getId());
             synopsisMoreBtn.setNextFocusDownId(primaryEntryId);
             synopsisMoreBtn.setNextFocusLeftId(synopsisMoreBtn.getId());
             synopsisMoreBtn.setNextFocusRightId(synopsisMoreBtn.getId());
@@ -2232,7 +2231,7 @@ final class TvV17DetailScreen {
         int abovePrimaryId =
                 synopsisMoreBtn.getVisibility() == View.VISIBLE
                         ? synopsisMoreBtn.getId()
-                        : back.getId();
+                        : View.NO_ID;
         int belowPrimaryId =
                 tier1EntryId != View.NO_ID
                         ? tier1EntryId
@@ -2242,6 +2241,9 @@ final class TvV17DetailScreen {
                                         ? tier3ControlsEntryId
                                         : tier3GridEntryId));
         wireHorizontalRow(primaryButtons, abovePrimaryId, belowPrimaryId);
+        if (abovePrimaryId == View.NO_ID) {
+            for (Button primary : primaryButtons) primary.setNextFocusUpId(primary.getId());
+        }
 
         int belowTier1Id =
                 tier2EntryId != View.NO_ID

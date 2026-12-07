@@ -1516,6 +1516,14 @@ final class SettingsScreen {
                 new String[] {"最多 5 张 · 舒展", "最多 6 张", "最多 7 张", "最多 8 张"},
                 new int[] {5, 6, 7, 8},
                 5);
+        if (a.isTvDevice()) {
+            ints(
+                    "首页推荐海报排数",
+                    Prefs.HOME_ROWS,
+                    new String[] {"单排 · 原版", "双排 · 紧凑"},
+                    new int[] {1, 2},
+                    1);
+        }
         int savedGlassPref = TvGlassTier.clampPref(a.prefs.getInt(Prefs.TV_GLASS_TIER, 0));
         int effectiveGlass = TvGlassTier.currentTier(a);
         link(
@@ -2326,6 +2334,14 @@ final class SettingsScreen {
                 new String[] {"最多 5 张 · 舒展", "最多 6 张", "最多 7 张", "最多 8 张"},
                 new int[] {5, 6, 7, 8},
                 5);
+        if (a.isTvDevice()) {
+            ints(
+                    "首页推荐海报排数",
+                    Prefs.HOME_ROWS,
+                    new String[] {"单排 · 原版", "双排 · 紧凑"},
+                    new int[] {1, 2},
+                    1);
+        }
         int savedGlassPref = TvGlassTier.clampPref(a.prefs.getInt(Prefs.TV_GLASS_TIER, 0));
         int effectiveGlass = TvGlassTier.currentTier(a);
         link(

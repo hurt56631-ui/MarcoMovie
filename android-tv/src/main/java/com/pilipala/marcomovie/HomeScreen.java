@@ -1681,7 +1681,7 @@ final class HomeScreen {
             // Hold only a physically below-fold row. Reserve its space; a fast Down key
             // installs the actual focus targets synchronously before following the remote link.
             int minAbovePx =
-                    heroItemHeightPx() + a.dp(Math.max(122, Math.min(156, posterWidth)) * 1.46f);
+                    heroItemHeightPx() + a.dp(curatedShelfHeightEstimateDp());
             boolean defer =
                     deferStartupMovieShelf(
                             a.startupContentAt == 0 && !a.layoutReady,
@@ -1693,7 +1693,7 @@ final class HomeScreen {
                 LinearLayout slot = a.vertical();
                 slot.setClipChildren(false);
                 slot.setClipToPadding(false);
-                slot.setMinimumHeight(a.dp(Math.max(122, Math.min(156, posterWidth)) * 1.46f + 84));
+                slot.setMinimumHeight(a.dp(curatedShelfHeightEstimateDp() + 42));
                 curatedHost.addView(slot, new LinearLayout.LayoutParams(-1, -2));
                 Runnable fill =
                         () -> {
@@ -3035,6 +3035,22 @@ final class HomeScreen {
         buildCuratedShelf(parent, headingText, tagPrefix, items, outCards, firstShelf, false);
     }
 
+    // Only the optional TV recommendation shelves change density. The regular grid,
+    // original hero, art aspect ratios and history strip keep their existing layout.
+    private boolean doubleCuratedShelves() {
+        return a.isTvDevice() && a.prefs.getInt(Prefs.HOME_ROWS, 1) == 2;
+    }
+
+    static int curatedShelfPosterWidthDp(int posterWidth, boolean twoRows) {
+        int original = Math.max(122, Math.min(156, posterWidth));
+        return twoRows ? Math.max(100, Math.round(original * 0.86f)) : original;
+    }
+
+    private int curatedShelfHeightEstimateDp() {
+        return Math.round(curatedShelfPosterWidthDp(posterWidth, doubleCuratedShelves()) * 1.46f
+                + 42) * (doubleCuratedShelves() ? 2 : 1);
+    }
+
     private void buildCuratedShelf(
             LinearLayout parent,
             String headingText,
@@ -3043,6 +3059,7 @@ final class HomeScreen {
             List<View> outCards,
             boolean firstShelf,
             boolean embeddedRight) {
+        final boolean twoRows = doubleCuratedShelves();
         LinearLayout header = a.row();
         header.setMinimumHeight(a.dp(26));
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -3139,6 +3156,7 @@ final class HomeScreen {
                 };
         strip.setOrientation(LinearLayout.HORIZONTAL);
         stripRef[0] = strip;
+        strip.setGravity(Gravity.TOP);
         strip.setClipChildren(false);
         strip.setClipToPadding(false);
         strip.setPadding(
@@ -3171,10 +3189,11 @@ final class HomeScreen {
                         }
                     }
                 });
-        int cardW = Math.max(122, Math.min(156, posterWidth));
+        int cardW = curatedShelfPosterWidthDp(posterWidth, twoRows);
         int cardWPx = a.dp(cardW);
         int cardHPx = a.dp(cardW * 1.46f);
         int count = Math.min(14, items.size());
+        final LinearLayout[] currentColumn = new LinearLayout[1];
         boolean initialHero =
                 firstShelf
                         && !a.layoutReady
@@ -3182,7 +3201,10 @@ final class HomeScreen {
                         && a.current != null
                         && (a.current.focus == null
                                 || a.current.focus.equals("home-curated-hero-play"));
-        int initialCount = initialDramaCards(count, initialHero, a.windowWidth(), cardWPx);
+        int firstBatch = initialDramaCards(count, initialHero, a.windowWidth(), cardWPx);
+        final int initialCount = twoRows && firstBatch < count
+                ? Math.min(count, Math.max(2, firstBatch * 2))
+                : firstBatch;
         ShelfCardBuilder cardBuilder =
                 i -> {
                     final int itemIdx = i;
@@ -3259,7 +3281,9 @@ final class HomeScreen {
                                     int targetX =
                                             computeShelfScrollX(
                                                     refScroll,
-                                                    v.getLeft(),
+                                                    twoRows && v.getParent() instanceof View
+                                                            ? ((View) v.getParent()).getLeft() + v.getLeft()
+                                                            : v.getLeft(),
                                                     stepPx,
                                                     leftPad,
                                                     maxScroll);
@@ -3317,8 +3341,24 @@ final class HomeScreen {
                         maybeFollowCardAmbient(art);
                     }
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                    if (i + 1 < count) lp.rightMargin = a.dp(12);
-                    strip.addView(card, lp);
+                    if (twoRows) {
+                        if (i % 2 == 0) {
+                            LinearLayout column = a.vertical();
+                            column.setClipChildren(false);
+                            column.setClipToPadding(false);
+                            column.setGravity(Gravity.TOP);
+                            LinearLayout.LayoutParams columnLp = new LinearLayout.LayoutParams(-2, -2);
+                            if (i + 2 < count) columnLp.rightMargin = a.dp(12);
+                            strip.addView(column, columnLp);
+                            currentColumn[0] = column;
+                        } else {
+                            lp.topMargin = a.dp(6);
+                        }
+                        currentColumn[0].addView(card, lp);
+                    } else {
+                        if (i + 1 < count) lp.rightMargin = a.dp(12);
+                        strip.addView(card, lp);
+                    }
                     outCards.add(card);
                 };
         for (int i = 0; i < initialCount; i++) cardBuilder.append(i);
@@ -4900,6 +4940,11 @@ final class HomeScreen {
             a.homeDock.leftEdge(curatedMovieCards.get(0), false);
         }
 
+        if (doubleCuratedShelves()) {
+            wireDoubleCuratedShelf(curatedDramaCards, curatedHistoryCards, tvLeftDock);
+            wireDoubleCuratedShelf(curatedMovieCards, java.util.Collections.emptyList(), tvLeftDock);
+        }
+
         int aboveHistoryId =
                 !curatedMovieCards.isEmpty()
                         ? curatedMovieCards.get(0).getId()
@@ -5203,7 +5248,46 @@ final class HomeScreen {
         }
     }
 
+    static List<View> curatedVisualRow(List<View> cards, boolean lower) {
+        List<View> row = new ArrayList<>();
+        for (int i = lower ? 1 : 0; i < cards.size(); i += 2) row.add(cards.get(i));
+        return row;
+    }
+
+    private void wireDoubleCuratedShelf(List<View> cards, List<View> prefix, boolean leftDock) {
+        if (cards.isEmpty()) return;
+        List<View> top = curatedVisualRow(cards, false);
+        List<View> bottom = curatedVisualRow(cards, true);
+        horizontal(top);
+        horizontal(bottom);
+        if (!prefix.isEmpty()) {
+            View last = prefix.get(prefix.size() - 1);
+            last.setNextFocusRightId(top.get(0).getId());
+            top.get(0).setNextFocusLeftId(last.getId());
+        } else if (leftDock) {
+            a.homeDock.leftEdge(top.get(0), false);
+        }
+        if (leftDock && !bottom.isEmpty()) a.homeDock.leftEdge(bottom.get(0), false);
+        for (int i = 0; i < top.size() && !bottom.isEmpty(); i++) {
+            top.get(i).setNextFocusDownId(bottom.get(Math.min(i, bottom.size() - 1)).getId());
+        }
+        for (int i = 0; i < bottom.size(); i++) {
+            bottom.get(i).setNextFocusUpId(top.get(i).getId());
+        }
+    }
+
+    private boolean isWithinDoubleShelfMove(View focus, int key) {
+        if (!doubleCuratedShelves()) return false;
+        List<View> cards = curatedDramaCards.contains(focus) ? curatedDramaCards
+                : curatedMovieCards.contains(focus) ? curatedMovieCards : null;
+        if (cards == null || cards.size() < 2) return false;
+        int index = cards.indexOf(focus);
+        return (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN && index % 2 == 0)
+                || (key == android.view.KeyEvent.KEYCODE_DPAD_UP && index % 2 == 1);
+    }
+
     private boolean moveBetweenShelves(View focus, int key) {
+        if (isWithinDoubleShelfMove(focus, key)) return false;
         final int sequence = ++shelfKeySequence;
         boolean down = key == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
         if (down && (curatedHistoryCards.contains(focus) || curatedDramaCards.contains(focus))) {
@@ -5258,8 +5342,12 @@ final class HomeScreen {
         focus.getLocationOnScreen(xy);
         ShelfColumn<View> column =
                 new ShelfColumn<>(xy[0], xy[0] + focus.getWidth(), sourceLeft, sourceRight);
-        if (down) considerShelf(curatedMovieCards, column, left, right, xy);
-        else {
+        if (down) {
+            considerShelf(doubleCuratedShelves() ? curatedVisualRow(curatedMovieCards, false)
+                    : curatedMovieCards, column, left, right, xy);
+        } else if (doubleCuratedShelves() && curatedDramaCards.size() > 1) {
+            considerShelf(curatedVisualRow(curatedDramaCards, true), column, left, right, xy);
+        } else {
             considerShelf(curatedHistoryCards, column, left, right, xy);
             considerShelf(curatedDramaCards, column, left, right, xy);
         }
