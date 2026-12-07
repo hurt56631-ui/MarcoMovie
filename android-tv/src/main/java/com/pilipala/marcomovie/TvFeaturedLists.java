@@ -35,6 +35,8 @@ final class TvFeaturedLists {
                 }
             };
     private static long cacheDay = -1;
+    private static long suggestionTime;
+    private static List<Cms.Video> suggestions = Collections.emptyList();
     private static final Map<String, List<TvUserListData.ListInfo>> DISCOVERY = new LinkedHashMap<>();
     private static final String[] HOME_CATEGORIES = {
         "all", "selected", "high_score", "classical", "dark_horse", "prize",
@@ -74,6 +76,20 @@ final class TvFeaturedLists {
         return result;
     }
 
+    // Anonymous recommendations are deliberately separate from authenticated account data.
+    // This endpoint is undocumented; failure must never block the original home feed.
+    private static List<Cms.Video> publicSuggestions() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (suggestionTime != 0 && now - suggestionTime < 15 * 60 * 1000L) return suggestions;
+        String raw = TvCuratedHome.httpGet("https://m.douban.com/rexxar/api/v2/movie/suggestion"
+                + "?new_struct=1&with_review=1&for_mobile=1&start=0&count=12",
+                "https://m.douban.com/movie/");
+        TvDoubanDiscovery.Result result = TvDoubanDiscovery.parse(raw, true);
+        suggestions = new ArrayList<>(result.items.subList(0, Math.min(12, result.items.size())));
+        suggestionTime = now;
+        return suggestions;
+    }
+
     /** Build one shelf only when the viewer approaches the existing end of the home feed.
      * The original HomeScreen poster renderer handles focus, artwork and viewport visibility. */
     static final class HomeFeed {
@@ -88,7 +104,7 @@ final class TvFeaturedLists {
         final List<String> categories = new ArrayList<>();
         final long day = System.currentTimeMillis() / DAY;
         int categoryIndex, failures;
-        boolean loading, exhausted;
+        boolean loading, exhausted, suggestionAttempted;
         long retryAfter;
         int nextPage;
         String currentCategory;
@@ -147,6 +163,43 @@ final class TvFeaturedLists {
             }
             loading = true;
             more.setText("正在加载精选片单…");
+            if (!suggestionAttempted) {
+                suggestionAttempted = true;
+                IO.execute(() -> {
+                    List<Cms.Video> recommended = publicSuggestions();
+                    a.ui.post(() -> {
+                        loading = false;
+                        if (!valid()) return;
+                        if (!recommended.isEmpty()) {
+                            // Do not duplicate the current popular-movie/drama shelves.
+                            java.util.Set<String> hot = new java.util.HashSet<>();
+                            if (home.curatedCatalog != null) {
+                                for (Cms.Video v : home.curatedCatalog.hotMovies) hot.add(v.doubanId);
+                                for (Cms.Video v : home.curatedCatalog.hotDramas) hot.add(v.doubanId);
+                            }
+                            List<Cms.Video> fresh = new ArrayList<>();
+                            for (Cms.Video v : recommended) if (!hot.contains(v.doubanId)) fresh.add(v);
+                            if (!fresh.isEmpty()) {
+                                LinearLayout shelf = a.vertical();
+                                shelf.setClipChildren(false);
+                                shelf.setClipToPadding(false);
+                                parent.addView(shelf, parent.indexOfChild(footer), new LinearLayout.LayoutParams(-1, -2));
+                                List<View> cards = new ArrayList<>();
+                                rows.add(cards);
+                                home.buildCuratedShelf(shelf, "豆瓣推荐", "home-douban-suggestion", fresh, cards, false);
+                                a.gap(shelf, 20);
+                                home.wireNavigation();
+                                if (forced && more.hasFocus() && !cards.isEmpty()) cards.get(0).requestFocus();
+                                more.setText("加载更多精选片单");
+                                return;
+                            }
+                        }
+                        more.setText("加载更多精选片单");
+                        maybeLoad(forced);
+                    });
+                });
+                return;
+            }
             IO.execute(() -> {
                 TvUserListData.ListInfo selected = null;
                 List<Cms.Video> items = Collections.emptyList();

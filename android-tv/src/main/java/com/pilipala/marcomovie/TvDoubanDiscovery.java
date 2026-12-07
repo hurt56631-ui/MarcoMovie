@@ -177,6 +177,13 @@ final class TvDoubanDiscovery {
                 if (arr == null) arr = root.optJSONArray("items");
                 if (arr == null) arr = root.optJSONArray("works");
                 if (arr == null) arr = root.optJSONArray("recommendations");
+                if (arr == null) arr = root.optJSONArray("suggestions");
+                JSONObject data = root.optJSONObject("data");
+                if (arr == null && data != null) {
+                    arr = data.optJSONArray("items");
+                    if (arr == null) arr = data.optJSONArray("subjects");
+                    if (arr == null) arr = data.optJSONArray("suggestions");
+                }
             }
             if (arr == null) return new Result(out, false, 0);
             Map<String, Cms.Video> unique = new LinkedHashMap<>();
@@ -186,6 +193,7 @@ final class TvDoubanDiscovery {
                 JSONObject nested = obj.optJSONObject("work");
                 if (nested == null) nested = obj.optJSONObject("subject");
                 if (nested == null) nested = obj.optJSONObject("target");
+                if (nested == null) nested = obj.optJSONObject("movie");
                 if (nested != null) obj = nested;
                 String id = obj.optString("id", "").trim(), title = obj.optString("title", "").trim();
                 if (!id.matches("[0-9]{5,12}") || title.isEmpty() || unique.containsKey(id)) continue;
