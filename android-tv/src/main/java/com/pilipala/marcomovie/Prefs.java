@@ -120,6 +120,7 @@ final class Prefs {
     static final String TV_SEEK_PREVIEW = "tv_seek_preview";
     static final String TV_EPISODE_METADATA = "tv_episode_metadata";
     static final String TV_DETAIL_ARTWORK = "tv_detail_artwork";
+    static final String TV_DETAIL_TRAILER = "tv_detail_trailer";
     static final String TV_LIVE_TOOLBAR_ORDER = "tv_live_toolbar_order";
     static final String TV_DISABLED_LIVE_FEEDS = "tv_disabled_live_feeds";
     static final String TV_MPV_PASSTHROUGH = "tv_mpv_passthrough";

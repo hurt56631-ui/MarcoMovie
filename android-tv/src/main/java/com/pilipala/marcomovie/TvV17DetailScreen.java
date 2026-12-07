@@ -366,6 +366,7 @@ final class TvV17DetailScreen {
 
     final FrameLayout view;
     final ImmersivePoster cover;
+    private final TvDetailTrailer trailer;
     final LinearLayout seasonHost;
     final FrameLayout topBarContainer;
     final View topScrim;
@@ -539,6 +540,8 @@ final class TvV17DetailScreen {
             cover.backdrop.setVisibility(View.GONE);
         }
         scroll = new TvScrollView(a);
+        trailer = new TvDetailTrailer(a, view, cover.backdrop,
+                showArtwork && a.prefs.getBoolean(Prefs.TV_DETAIL_TRAILER, true));
         scroll.setTag("detail-scroll");
         scroll.readingMode = true;
         scroll.setFillViewport(true);
@@ -549,6 +552,7 @@ final class TvV17DetailScreen {
                 () -> {
                     int sy = scroll.getScrollY();
                     cover.backdrop.setScrollOffset(sy);
+                    trailer.onScroll(sy);
                     updateScrollCueForScrollY(sy);
                 };
         scroll.addOnAttachStateChangeListener(
@@ -773,6 +777,7 @@ final class TvV17DetailScreen {
                         playLabel,
                         "detail-play",
                         () -> {
+                            trailer.stop();
                             if (heroRetriesSource) retryPendingSource();
                             else actions.play();
                         });
@@ -1329,6 +1334,7 @@ final class TvV17DetailScreen {
                 details -> {
                     if (details == null) return;
                     officialDetails = details;
+                    trailer.offer(details.trailerUrl);
                     if (details.doubanScore >= 2.0 || details.rtPercent > 0) {
                         applyRatings(details.doubanScore, details.rtPercent);
                     } else {

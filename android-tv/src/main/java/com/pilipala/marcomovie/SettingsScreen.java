@@ -1424,6 +1424,8 @@ final class SettingsScreen {
                     }
                 });
         toggle("详情页海报背景", "关闭后直接显示剧集信息和播放操作", Prefs.TV_DETAIL_ARTWORK, true, null);
+        toggle("详情页自动播放预告", "有可用官方预告时有声播放；离开详情自动停止",
+                Prefs.TV_DETAIL_TRAILER, true, null);
         int currentDockStyle = a.useLeftDock() ? 1 : 0;
         String[] dockLabels = new String[] {"顶部极简顶栏（推荐）", "左侧悬浮图标轨"};
         link(
