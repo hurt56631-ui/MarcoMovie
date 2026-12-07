@@ -168,7 +168,11 @@ final class TvFeaturedLists {
                 final boolean done = pool.isEmpty() && categoryIndex >= categories.size();
                 a.ui.post(() -> {
                     loading = false;
-                    if (!valid()) return;
+                    if (!valid()) {
+                        if (result != null) pool.add(0, result);
+                        more.setText("加载更多精选片单");
+                        return;
+                    }
                     if (result != null && !videos.isEmpty()) {
                         failures = 0;
                         LinearLayout shelf = a.vertical();
@@ -193,8 +197,8 @@ final class TvFeaturedLists {
                         exhausted = done;
                     }
                     more.setText(exhausted ? "浏览全部片单" : failures > 0 ? "继续加载片单" : "加载更多精选片单");
-                    if (!exhausted && failures == 0) footer.postDelayed(() -> maybeLoad(false), 300);
-                    else if (!exhausted && failures < 3) footer.postDelayed(() -> maybeLoad(false), 2100);
+                    if (!exhausted && failures > 0 && failures < 3)
+                        footer.postDelayed(() -> maybeLoad(false), 2100);
                 });
             });
         }
@@ -250,7 +254,8 @@ final class TvFeaturedLists {
                 screen.tvListPage = 0;
                 screen.scroll = 0;
                 screen.focus = "primary";
-                a.refresh();
+                screen.render.run();
+                a.restore(screen);
             }).show();
         });
         Button add = a.button("添加豆列", "user-list-import", () -> {
@@ -296,7 +301,8 @@ final class TvFeaturedLists {
                 results.addView(pages);
                 wireGrid(a, cards, 3, filter, pages);
                 wireControls(a, controls, cards.isEmpty() ? (pages.getChildCount() == 0 ? null : pages.getChildAt(0)) : cards.get(0), false);
-                a.restore(screen);
+                View focused = a.getCurrentFocus();
+                if (focused == null || !focused.isShown()) a.restore(screen);
             });
         });
         wireControls(a, controls, null, true);
