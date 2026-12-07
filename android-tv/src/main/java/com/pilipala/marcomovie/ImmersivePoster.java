@@ -714,9 +714,8 @@ final class ImmersivePoster extends FrameLayout {
             String actor,
             String director,
             boolean likelyTvSeries) {
-        backdrop.wideBitmap = null;
-        backdrop.wideBlurredBitmap = null;
-        backdrop.invalidate();
+        // Keep the current verified image until the replacement is decoded.
+        // load() still invalidates artwork on a genuine title change.
         load(address, title, year, actor, director, true, likelyTvSeries);
     }
 
@@ -760,7 +759,7 @@ final class ImmersivePoster extends FrameLayout {
                 });
     }
 
-    private static Bitmap createSoftenedBitmap(
+    static Bitmap createSoftenedBitmap(
             Bitmap source, int targetW, int targetH, int passes, int radius) {
         if (source == null || source.isRecycled()) return null;
         // Never alter or recycle the shared image-cache bitmap.
@@ -5739,7 +5738,25 @@ final class ImmersivePoster extends FrameLayout {
             // still resolving or for titles with zero 16:9 artwork), compose a non-stretched
             // right-framed cinema showcase with smooth ambient edge feathering (never a blank
             // void).
-            if (!allowPortraitFallback) return;
+            if (!allowPortraitFallback) {
+                // Cinema detail never draws a separate portrait card, but a soft full-width
+                // background avoids a blank screen when no verified landscape still exists.
+                Bitmap soft = bitmap;
+                if (soft != null && !soft.isRecycled()) {
+                    float scale = Math.max(w / (float) soft.getWidth(), winH / soft.getHeight());
+                    float dw = soft.getWidth() * scale, dh = soft.getHeight() * scale;
+                    dstRect.set((w - dw) * .5f, (winH - dh) * .5f,
+                            (w + dw) * .5f, (winH + dh) * .5f);
+                    int save = c.save();
+                    c.clipRect(0, 0, w, winH);
+                    paint.setAlpha(135);
+                    c.drawBitmap(soft, null, dstRect, paint);
+                    paint.setAlpha(255);
+                    c.drawColor(0x66090c14);
+                    c.restoreToCount(save);
+                }
+                return;
+            }
             Bitmap portrait = rawBitmap != null && !rawBitmap.isRecycled() ? rawBitmap : null;
             if (portrait != null && portrait.getWidth() > 0 && portrait.getHeight() > 0) {
                 int bw = portrait.getWidth();

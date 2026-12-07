@@ -48,6 +48,49 @@ final class HomeAmbient extends View {
     private Bitmap cachedScratchA;
     private Bitmap cachedScratchB;
     private boolean cachedBitmapDirty = true;
+    private boolean posterBackdropEnabled;
+    private Bitmap posterBackdrop;
+    private Bitmap posterBackdropSource;
+    private int posterBackdropRevision;
+
+    void setPosterBackdropEnabled(boolean enabled) {
+        if (posterBackdropEnabled == enabled) return;
+        posterBackdropEnabled = enabled;
+        posterBackdropRevision++;
+        posterBackdrop = null;
+        posterBackdropSource = null;
+        invalidate();
+    }
+
+    private void updatePosterBackdrop(ImageView image, Bitmap source) {
+        if (!posterBackdropEnabled || posterBackdropSource == source) return;
+        posterBackdropSource = source;
+        final int token = ++posterBackdropRevision;
+        final int generation = a.generation;
+        a.artwork.execute(() -> {
+            Bitmap soft = null;
+            try {
+                if (!source.isRecycled()) {
+                    int h = 96;
+                    int w = Math.max(36, Math.min(160,
+                            Math.round(h * source.getWidth() / (float) source.getHeight())));
+                    soft = ImmersivePoster.createSoftenedBitmap(source, w, h, 3, 5);
+                }
+            } catch (RuntimeException ignored) {}
+            final Bitmap result = soft;
+            post(() -> {
+                if (token != posterBackdropRevision || generation != a.generation
+                        || !posterBackdropEnabled || !isAttachedToWindow() || image != wanted) {
+                    if (result != null) result.recycle();
+                    return;
+                }
+                if (result != null) {
+                    posterBackdrop = result;
+                    invalidate();
+                } else posterBackdropSource = null;
+            });
+        });
+    }
 
     ImageView wanted;
     Runnable pending;
@@ -294,6 +337,10 @@ final class HomeAmbient extends View {
                             || !(image.getDrawable() instanceof BitmapDrawable)) return;
                     Bitmap bitmap = ((BitmapDrawable) image.getDrawable()).getBitmap();
                     if (bitmap == null || bitmap.isRecycled()) return;
+                    if (posterBackdropEnabled) {
+                        updatePosterBackdrop(image, bitmap);
+                        return;
+                    }
                     String key = String.valueOf(image.getTag());
                     int[] cached = colors.get(key);
                     if (cached != null) {
@@ -779,6 +826,16 @@ final class HomeAmbient extends View {
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
+        if (posterBackdropEnabled && posterBackdrop != null && !posterBackdrop.isRecycled()) {
+            float scale = Math.max(w / (float) posterBackdrop.getWidth(),
+                    h / (float) posterBackdrop.getHeight());
+            float dw = posterBackdrop.getWidth() * scale, dh = posterBackdrop.getHeight() * scale;
+            dstRect.set((w - dw) * .5f, (h - dh) * .5f,
+                    (w + dw) * .5f, (h + dh) * .5f);
+            c.drawBitmap(posterBackdrop, null, dstRect, cacheDrawPaint);
+            c.drawColor(0xaa090c14);
+            return;
+        }
         if (a.isTvDevice()) {
             if (cachedBitmapDirty || cachedCurrBitmap == null || cachedCurrBitmap.isRecycled()) {
                 cachedCurrBitmap = renderCachedField(left, right);
@@ -858,6 +915,9 @@ final class HomeAmbient extends View {
         cachedPrevBitmap = null;
         cachedCurrBitmap = null;
         cachedBitmapDirty = true;
+        posterBackdropRevision++;
+        posterBackdrop = null;
+        posterBackdropSource = null;
         wanted = null;
         super.onDetachedFromWindow();
     }

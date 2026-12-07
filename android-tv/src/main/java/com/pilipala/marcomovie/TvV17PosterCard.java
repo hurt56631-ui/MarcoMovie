@@ -30,6 +30,16 @@ final class TvV17PosterCard {
     private static final int TAG_RIM_DRAWABLE = 0x5f52494d; // "RIM"
     private static final int TAG_OUTLINE_INSTALLED = 0x5f4f5554; // "OUT"
     private static final int TAG_LIFT_CTRL = 0x5f4c4654; // "LFT"
+    private static final int TAG_LIBRARY_SCALE = 0x5f4c4253; // "LBS"
+    private static final float LIBRARY_FOCUS_SCALE = 1.12f;
+
+    static void useLibraryFocusScale(View card) {
+        card.setTag(TAG_LIBRARY_SCALE, Boolean.TRUE);
+    }
+
+    private static float scaleFor(View card) {
+        return Boolean.TRUE.equals(card.getTag(TAG_LIBRARY_SCALE)) ? LIBRARY_FOCUS_SCALE : FOCUS_SCALE;
+    }
 
     static int focusInsetPx(int artSize, int minimum) {
         return Math.max(minimum, (int) Math.ceil(artSize * (FOCUS_SCALE - 1f) * 0.5f) + 1);
@@ -42,8 +52,10 @@ final class TvV17PosterCard {
     /** Keep the lifted bitmap inside the card's own compositing bounds while pressed. */
     static void padHomePoster(MainActivity a, View card, int artWidth, int artHeight) {
         int minimum = a.dp(4);
-        int horizontal = focusInsetPx(artWidth, minimum);
-        card.setPadding(horizontal, focusInsetPx(artHeight, minimum), horizontal, minimum);
+        float extra = scaleFor(card) - 1f;
+        int horizontal = Math.max(minimum, (int) Math.ceil(artWidth * extra * 0.5f) + 1);
+        int vertical = Math.max(minimum, (int) Math.ceil(artHeight * extra * 0.5f) + 1);
+        card.setPadding(horizontal, vertical, horizontal, minimum);
     }
 
     static View resolveArtworkSurface(View card) {
@@ -195,7 +207,7 @@ final class TvV17PosterCard {
         void apply(float p) {
             float clamped = Math.max(0f, Math.min(1f, p));
             float lift = reducedMotion ? 0f : clamped;
-            float scale = 1f + (FOCUS_SCALE - 1f) * lift;
+            float scale = 1f + (scaleFor(card) - 1f) * lift;
             artSurface.setScaleX(scale);
             artSurface.setScaleY(scale);
             if (Build.VERSION.SDK_INT >= 21) {
@@ -376,7 +388,7 @@ final class TvV17PosterCard {
 
         final int radiusPx = Math.max(1, a.dp(cornerDp));
         FocusMotion.State fmState = FocusMotion.state(card);
-        fmState.gain = FOCUS_SCALE;
+        fmState.gain = scaleFor(card);
         fmState.radiusPx = radiusPx;
 
         if (Build.VERSION.SDK_INT >= 21) {

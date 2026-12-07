@@ -2903,6 +2903,7 @@ final class SourcePicker {
                                         .append('|');
                             }
                             sig.append(hasBatch ? "B1" : "B0");
+                            sig.append(tv && !a.privateMode ? "D1" : "D0");
                             String nextSig = sig.toString();
                             boolean rebuiltPills = !nextSig.equals(lastGroupSig);
                             if (rebuiltPills) {
@@ -2910,6 +2911,26 @@ final class SourcePicker {
                                 grpRow.removeAllViews();
                                 groupPillButtons.clear();
                                 groupPillSprings.clear();
+                                // Built-in discovery is a chooser entry, never a playback plugin
+                                // or a persisted subscription/selected-site override.
+                                if (tv && !a.privateMode) {
+                                    Button douban = createLightweightPillButton(
+                                            a, "豆瓣", "source-douban", 12.5f, false, 12, 5, 32);
+                                    douban.setId(View.generateViewId());
+                                    douban.setNextFocusUpId(topQrBtn.getId());
+                                    douban.setContentDescription("豆瓣 · 按类型、地区、年代和评分选影");
+                                    douban.setOnFocusChangeListener(
+                                            (v, focused) -> applyGroupPillVisual(douban, false, focused));
+                                    douban.setOnClickListener(v -> {
+                                        handingOff = true;
+                                        dialog.dismiss();
+                                        TvDoubanDiscovery.open(a);
+                                    });
+                                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                                    lp.rightMargin = a.dp(7);
+                                    grpRow.addView(douban, lp);
+                                    groupPillButtons.add(douban);
+                                }
                                 for (int gi = 0; gi < nextSnap.filterGroups.size(); gi++) {
                                     final String grp = nextSnap.filterGroups.get(gi);
                                     int gCnt =

@@ -89,7 +89,6 @@ final class HomeScreen {
     TextView libraryAction;
     private boolean libraryOnly, recommendationOnly;
     private TvFeaturedLists.HomeFeed userFeed;
-    private TextView doubanDiscovery;
 
     boolean separatedHome() { return recommendationOnly; }
     int ticket, request, posterWidth, libraryPosterWidth, gridEpoch;
@@ -193,6 +192,7 @@ final class HomeScreen {
                     }
                     if (work != null) work.run();
                     if (scan && curatedHost != null) resumeVisibleMissingPosters(curatedHost);
+                    if (scan && libraryOnly && content != null) resumeVisibleMissingPosters(content);
                     if (userFeed != null) {
                         resumeVisibleMissingPosters(userFeed.parent);
                         userFeed.maybeLoad();
@@ -253,6 +253,7 @@ final class HomeScreen {
         a.renderPage("", "", true);
         ambient = a.homeAmbient;
         libraryOnly = a.isTvDevice() && a.current != null && "library".equals(a.current.tvHomeSection);
+        if (ambient != null) ambient.setPosterBackdropEnabled(libraryOnly && !a.isPortrait());
         recommendationOnly = a.isTvDevice() && !a.privateMode && !libraryOnly
                 && a.homeDock != null && a.homeDock.hasModule("nav-library");
         ticket = a.generation;
@@ -523,10 +524,6 @@ final class HomeScreen {
             libraryAction = pill("打开片库", "home-open-source-library", this::openSourceLibrary);
             libraryAction.setVisibility(View.GONE);
             heading.addView(libraryAction, new LinearLayout.LayoutParams(filterSize));
-            if (!a.privateMode && !recommendationOnly) {
-                doubanDiscovery = pill("豆瓣选影", "home-douban-discovery", () -> TvDoubanDiscovery.open(a));
-                heading.addView(doubanDiscovery, new LinearLayout.LayoutParams(filterSize));
-            }
         } else {
             filterToggle = null;
         }
@@ -619,7 +616,8 @@ final class HomeScreen {
                             ambient.followHeroColors(lastHeroAmbientC0, lastHeroAmbientC1);
                         }
                     }
-                    if (curatedHost != null && scrolling) viewportPostersDeferred = true;
+                    if ((curatedHost != null || libraryOnly) && scrolling)
+                        viewportPostersDeferred = true;
                     if (sy <= 0) return;
                     View child = a.scroll.getChildAt(0);
                     if (child == null) return;
@@ -1376,6 +1374,11 @@ final class HomeScreen {
     private void resumeVisibleMissingPostersWalk(View view, android.graphics.Rect vis) {
         if (view == null || view.getVisibility() != View.VISIBLE) return;
         if (view instanceof ImageView) {
+            if (view instanceof AmbientPoster && ((AmbientPoster) view).libraryPosterUrl != null) {
+                AmbientPoster poster = (AmbientPoster) view;
+                if (view.getGlobalVisibleRect(vis)) poster.requestLibraryArt(false);
+                return;
+            }
             if (view instanceof AmbientPoster && ((AmbientPoster) view).curatedItem != null) {
                 AmbientPoster poster = (AmbientPoster) view;
                 if (poster.needsCuratedArt() && view.getGlobalVisibleRect(vis))
@@ -1399,6 +1402,10 @@ final class HomeScreen {
     }
 
     void resumeMissingPosters(View view) {
+        if (view instanceof AmbientPoster && ((AmbientPoster) view).libraryPosterUrl != null) {
+            ((AmbientPoster) view).requestLibraryArt(false);
+            return;
+        }
         if (view instanceof ImageView
                 && ((ImageView) view).getDrawable() == null
                 && view.getTag() instanceof String) {
@@ -4593,10 +4600,9 @@ final class HomeScreen {
                 || state.categoryFailed
                 || snapshot == null
                 || !renderedWindowComplete()) return;
-        if (windowEnd() < state.videos.size()) {
-            showWindow(state.windowStart + windowSize());
-            return;
-        }
+        // Never replace the current window while its cards still own focus.
+        // The explicit footer action advances a bounded window.
+        if (windowEnd() < state.videos.size()) return;
         if (state.page < state.pages) {
             loadCategory(false);
         }
@@ -4692,8 +4698,10 @@ final class HomeScreen {
         LinearLayout card = a.vertical();
         int cardWPx = a.dp(libraryPosterWidth);
         int cardHPx = Math.round(cardWPx * 1.5f);
-        if (a.isTvDevice()) TvV17PosterCard.padHomePoster(a, card, cardWPx, cardHPx);
-        else card.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
+        if (a.isTvDevice()) {
+            if (libraryOnly) TvV17PosterCard.useLibraryFocusScale(card);
+            TvV17PosterCard.padHomePoster(a, card, cardWPx, cardHPx);
+        } else card.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setClipChildren(false);
         card.setClipToPadding(false);
@@ -4714,7 +4722,12 @@ final class HomeScreen {
             art.setLayoutParams(artLp);
         }
         card.addView(artWrap, new LinearLayout.LayoutParams(cardWPx, cardHPx));
-        a.poster(video.poster, art);
+        if (libraryOnly && art instanceof AmbientPoster) {
+            AmbientPoster tile = (AmbientPoster) art;
+            tile.libraryPosterUrl = video.poster == null ? "" : video.poster.trim();
+            // Bind after the card has joined the hierarchy and has real dimensions.
+            tile.post(() -> tile.requestLibraryArt(false));
+        } else a.poster(video.poster, art);
         TextView title = a.text(video.title, 13, 0xffc8c8d0);
         single(title);
         title.setPadding(a.dp(2), a.dp(7), a.dp(2), 0);
@@ -4744,6 +4757,8 @@ final class HomeScreen {
                         title.setTextColor(f ? Color.WHITE : 0xffc8c8d0);
                     }
                     if (f) {
+                        if (libraryOnly && art instanceof AmbientPoster)
+                            ((AmbientPoster) art).requestLibraryArt(true);
                         maybeFollowCardAmbient(art);
                         collapseFiltersForBrowsing();
                         boolean isFirstLibRow = !rows.isEmpty() && rows.get(0).contains(v);
@@ -5119,16 +5134,6 @@ final class HomeScreen {
             libraryAction.setNextFocusDownId(
                     tabs.isEmpty() ? libraryAction.getId() : selectedTab().getId());
             if (tabs.isEmpty()) source.setNextFocusDownId(libraryAction.getId());
-        }
-        if (doubanDiscovery != null) {
-            View previous = libraryAction != null && libraryAction.getVisibility() == View.VISIBLE
-                    ? libraryAction : filterToggleShown ? filterToggle : source;
-            previous.setNextFocusRightId(doubanDiscovery.getId());
-            doubanDiscovery.setNextFocusLeftId(previous.getId());
-            doubanDiscovery.setNextFocusRightId(doubanDiscovery.getId());
-            doubanDiscovery.setNextFocusUpId(sourceUpId);
-            doubanDiscovery.setNextFocusDownId(selectedTab().getId());
-            doubanDiscovery.setOnKeyListener(historyCards.isEmpty() && aboveHistoryId == View.NO_ID ? revealTopBarOnUp : null);
         }
         int contentDownId =
                 earlier.isShown()
@@ -6014,10 +6019,25 @@ final class HomeScreen {
 
     final class AmbientPoster extends ImageView implements ImageLoader.FocusSizedPoster {
         public boolean reservesFocusPixels() {
-            return curatedItem != null;
+            return curatedItem != null || libraryPosterUrl != null;
         }
 
         Cms.Video curatedItem;
+        String libraryPosterUrl;
+        private long libraryRequestedAt = -10_000L;
+        private int libraryRequestedGeneration = Integer.MIN_VALUE;
+
+        void requestLibraryArt(boolean focused) {
+            if (libraryPosterUrl == null || libraryPosterUrl.isEmpty() || getDrawable() != null
+                    || !active() || !isAttachedToWindow()) return;
+            if (!focused && !getGlobalVisibleRect(visibleRect)) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (libraryRequestedGeneration == a.generation && now - libraryRequestedAt < 10_000L)
+                return;
+            libraryRequestedGeneration = a.generation;
+            libraryRequestedAt = now;
+            a.poster(libraryPosterUrl, this);
+        }
         private int requestedGeneration = Integer.MIN_VALUE;
         private long requestedAt;
         private boolean portraitFallbackDeferred;
