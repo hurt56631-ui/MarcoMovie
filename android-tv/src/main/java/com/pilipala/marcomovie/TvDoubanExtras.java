@@ -73,57 +73,181 @@ final class TvDoubanExtras {
 
     private static void openPersonPage(MainActivity a, ImmersivePoster.CastMember member,
             String knownId, String sort, int page, boolean history) {
-        a.open(new MainActivity.Screen(() -> showPerson(a, member, knownId, sort, page)), history);
+        PersonState state = new PersonState(member, knownId, sort);
+        a.open(new MainActivity.Screen(() -> showPerson(a, state)), history);
     }
 
-    private static void showPerson(MainActivity a, ImmersivePoster.CastMember member,
-            String knownId, String sort, int page) {
-        a.renderPage(member.name + " · 作品", "豆瓣影人");
+    private static final class PersonState {
+        final ImmersivePoster.CastMember member;
+        final String sort;
+        String id;
+        int nextPage;
+        boolean end;
+        final List<Cms.Video> retained = new ArrayList<>();
+        PersonState(ImmersivePoster.CastMember member, String id, String sort) {
+            this.member = member;
+            this.id = id;
+            this.sort = sort;
+        }
+    }
+
+    private static void showPerson(MainActivity a, PersonState state) {
+        a.renderPage(state.member.name + " · 作品", "豆瓣影人");
         long started = android.os.SystemClock.uptimeMillis();
         MainActivity.Screen screen = a.current;
         int ticket = a.generation;
         LinearLayout controls = a.row();
-        Button vote = a.button("评价排序", "primary",
-                () -> openPersonPage(a, member, knownId, "vote", 0, false));
-        Button time = a.button("时间排序", "person-time",
-                () -> openPersonPage(a, member, knownId, "time", 0, false));
+        Button vote = a.button("评价排序", "primary", () -> {
+            if (!"vote".equals(state.sort)) openPersonPage(a, state.member, state.id, "vote", 0, false);
+        });
+        Button time = a.button("时间排序", "person-time", () -> {
+            if (!"time".equals(state.sort)) openPersonPage(a, state.member, state.id, "time", 0, false);
+        });
+        TvGlassControls.apply(a, vote, "vote".equals(state.sort), false);
+        TvGlassControls.apply(a, time, "time".equals(state.sort), false);
         TvFeaturedLists.addControl(a, controls, vote);
         TvFeaturedLists.addControl(a, controls, time);
         TvFeaturedLists.wireControls(a, controls, null, false);
         a.body.addView(controls);
         TextView status = a.text("正在获取影人作品…", 14, MainActivity.MUTED);
         a.body.addView(status);
-        LinearLayout results = a.vertical();
+        LinearLayout results = a.scroll instanceof TvScrollView
+                ? new TvScrollView.ViewportLinearLayout(a, (TvScrollView) a.scroll) : a.vertical();
         a.body.addView(results);
-        try {
-            IO.execute(() -> {
-                String id = idOk(knownId) ? knownId : resolvePersonId(member);
-                TvDoubanDiscovery.Result loaded = idOk(id)
-                        ? TvDoubanDiscovery.parse(TvCuratedHome.httpGet(API + "celebrity/" + id
-                                + "/works?start=" + (page * PAGE) + "&count=" + PAGE + "&sort=" + sort,
-                                "https://m.douban.com/movie"), true)
-                        : new TvDoubanDiscovery.Result(new ArrayList<>(), false, 0);
-                a.ui.post(() -> {
-                    if (!TvFeaturedLists.active(a, screen, ticket, results)) return;
-                    status.setText(!idOk(id) ? "无法唯一确认该影人，未加载其他同名影人的作品。"
-                            : !loaded.available ? "暂时无法读取作品，请重试。"
-                            : loaded.items.isEmpty() ? "暂无作品" : "第 " + (page + 1) + " 页");
-                    LinearLayout footer = a.row();
-                    if (page > 0) TvFeaturedLists.addControl(a, footer, a.button("上一页", "person-prev",
-                            () -> openPersonPage(a, member, id, sort, page - 1, false)));
-                    if (loaded.received >= PAGE) TvFeaturedLists.addControl(a, footer,
-                            a.button("下一页", "person-next",
-                                    () -> openPersonPage(a, member, id, sort, page + 1, false)));
-                    if (!loaded.available) TvFeaturedLists.addControl(a, footer,
-                            a.button("重试", "person-retry",
-                                    () -> openPersonPage(a, member, id, sort, page, false)));
-                    TvFeaturedLists.renderFilms(a, results, loaded.items, vote, footer);
-                    time.setNextFocusDownId(vote.getNextFocusDownId());
-                    TvFeaturedLists.restoreWhenReady(a, screen, results, started);
-                });
+        new PersonPager(a, state, screen, ticket, started, results, status, vote, time).start();
+    }
+
+    private static final class PersonPager {
+        final MainActivity a;
+        final PersonState state;
+        final MainActivity.Screen screen;
+        final int ticket;
+        final long started;
+        final LinearLayout results;
+        final TextView status;
+        final Button vote, time, next;
+        final ScrollView viewport;
+        final TvFeaturedLists.FilmGrid grid;
+        final ViewTreeObserver.OnScrollChangedListener scrollListener = this::nearBottom;
+        ViewTreeObserver observer;
+        Future<?> job;
+        boolean loading, failed;
+
+        PersonPager(MainActivity a, PersonState state, MainActivity.Screen screen, int ticket,
+                long started, LinearLayout results, TextView status, Button vote, Button time) {
+            this.a = a;
+            this.state = state;
+            this.screen = screen;
+            this.ticket = ticket;
+            this.started = started;
+            this.results = results;
+            this.status = status;
+            this.vote = vote;
+            this.time = time;
+            viewport = a.scroll;
+            LinearLayout footer = a.row();
+            next = a.button("加载更多", "person-next", this::request);
+            TvGlassControls.apply(a, next, false, false);
+            TvFeaturedLists.addControl(a, footer, next);
+            grid = new TvFeaturedLists.FilmGrid(a, results, vote, footer);
+            grid.nearEnd = this::maybeAuto;
+            results.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { observe(); }
+                @Override public void onViewDetachedFromWindow(View v) {
+                    if (observer != null && observer.isAlive())
+                        observer.removeOnScrollChangedListener(scrollListener);
+                    observer = null;
+                    if (job != null) job.cancel(true);
+                    IO.purge();
+                }
             });
-        } catch (java.util.concurrent.RejectedExecutionException e) {
-            status.setText("请求繁忙，请返回重试。");
+        }
+
+        void start() {
+            observe();
+            grid.append(state.retained);
+            refresh();
+            if (state.nextPage == 0 && !state.end) request();
+        }
+
+        private void observe() {
+            if (observer != null || !results.isAttachedToWindow()) return;
+            observer = viewport.getViewTreeObserver();
+            if (observer.isAlive()) observer.addOnScrollChangedListener(scrollListener);
+        }
+
+        private boolean active() {
+            return TvFeaturedLists.active(a, screen, ticket, results);
+        }
+
+        private void nearBottom() {
+            if (!next.isShown() || viewport.getScrollY() <= 0) return;
+            Rect area = new Rect();
+            if (next.getGlobalVisibleRect(area)) maybeAuto();
+        }
+
+        private void maybeAuto() {
+            if (!failed) request();
+        }
+
+        private void refresh() {
+            if (state.end && next.hasFocus()) {
+                View target = grid.cards.isEmpty() ? vote : grid.cards.get(grid.cards.size() - 1);
+                target.requestFocus();
+            }
+            next.setVisibility(state.end ? View.GONE : View.VISIBLE);
+            next.setText(loading ? "正在加载…" : failed ? "重试" : "加载更多");
+            grid.rewire();
+            time.setNextFocusDownId(vote.getNextFocusDownId());
+            status.setText(loading ? "正在获取影人作品…"
+                    : failed ? "暂时无法读取作品，请重试。"
+                    : grid.cards.isEmpty() ? "暂无作品"
+                    : "已加载 " + grid.cards.size() + " 部" + (state.end ? " · 已到底" : ""));
+        }
+
+        private void request() {
+            if (!active() || loading || state.end) return;
+            loading = true;
+            failed = false;
+            refresh();
+            final int page = state.nextPage;
+            final String known = state.id;
+            try {
+                job = IO.submit(() -> {
+                    String id = idOk(known) ? known : resolvePersonId(state.member);
+                    TvDoubanDiscovery.Result loaded = idOk(id)
+                            ? TvDoubanDiscovery.parse(TvCuratedHome.httpGet(API + "celebrity/" + id
+                                    + "/works?start=" + (page * PAGE) + "&count=" + PAGE + "&sort=" + state.sort,
+                                    "https://m.douban.com/movie"), true)
+                            : new TvDoubanDiscovery.Result(new ArrayList<>(), false, 0);
+                    if (Thread.currentThread().isInterrupted()) return;
+                    a.ui.post(() -> {
+                        if (!active()) return;
+                        loading = false;
+                        if (!loaded.available) {
+                            failed = true;
+                            refresh();
+                            if (!idOk(id)) status.setText("无法唯一确认该影人，未加载其他同名影人的作品。");
+                            return;
+                        }
+                        state.id = id;
+                        int old = grid.cards.size();
+                        boolean waiting = next.hasFocus();
+                        List<Cms.Video> added = grid.append(loaded.items);
+                        state.retained.addAll(added);
+                        state.nextPage++;
+                        state.end = loaded.received < PAGE || added.isEmpty();
+                        if (waiting && grid.cards.size() > old) grid.cards.get(old).requestFocus();
+                        refresh();
+                        TvFeaturedLists.restoreWhenReady(a, screen, results, started);
+                        if (!state.end) results.postOnAnimation(this::nearBottom);
+                    });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                loading = false;
+                failed = true;
+                refresh();
+            }
         }
     }
 

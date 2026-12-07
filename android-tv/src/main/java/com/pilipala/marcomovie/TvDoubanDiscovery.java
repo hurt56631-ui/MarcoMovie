@@ -21,9 +21,7 @@ import org.json.JSONObject;
  * Only clicking a movie enters TvDetailHost and resolves playable sources. */
 final class TvDoubanDiscovery {
     private static final int PAGE_SIZE = 20;
-    // This layout is not a RecyclerView. Keep at most 60 poster cards attached.
-    private static final int MAX_AUTO_PAGES = 3;
-    private static final long CACHE_TTL = 15 * 60 * 1000L;
+     private static final long CACHE_TTL = 15 * 60 * 1000L;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "tv-douban-discovery");
         t.setDaemon(true);
@@ -361,7 +359,8 @@ final class TvDoubanDiscovery {
         a.gap(a.body, 10);
         TextView status = a.text("正在获取豆瓣影视…", 14, MainActivity.MUTED);
         a.body.addView(status);
-        LinearLayout results = a.vertical();
+        LinearLayout results = a.scroll instanceof TvScrollView
+                ? new TvScrollView.ViewportLinearLayout(a, (TvScrollView) a.scroll) : a.vertical();
         a.body.addView(results);
         new DiscoveryPager(a, screen, ticket, query, last, status, results).start();
     }
@@ -374,7 +373,7 @@ final class TvDoubanDiscovery {
         final Query query;
         final LinearLayout last, results;
         final TextView status;
-        final Button previous, next;
+        final Button next;
         final TvFeaturedLists.FilmGrid grid;
         final android.widget.ScrollView viewport;
         final long startedAt = android.os.SystemClock.uptimeMillis();
@@ -394,12 +393,9 @@ final class TvDoubanDiscovery {
             this.results = results;
             this.viewport = a.scroll;
             LinearLayout footer = a.row();
-            previous = a.button("上一组", "db-prev",
-                    () -> reload(a, screen, query, Math.max(0, query.page - MAX_AUTO_PAGES), "source-switcher"));
             next = a.button("加载更多", "db-next", this::activateNext);
-            TvFeaturedLists.addControl(a, footer, previous);
             TvFeaturedLists.addControl(a, footer, next);
-            previous.setVisibility(query.page > 0 ? View.VISIBLE : View.GONE);
+            TvGlassControls.apply(a, next, false, false);
             grid = new TvFeaturedLists.FilmGrid(a, results, last.getChildAt(0), footer);
             grid.nearEnd = this::maybeAuto;
             results.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -439,27 +435,24 @@ final class TvDoubanDiscovery {
         }
 
         private void maybeAuto() {
-            if (!active() || loading || failed || query.end || query.loadedPages >= MAX_AUTO_PAGES) return;
+            if (!active() || loading || failed || query.end) return;
             requestNext();
         }
 
         private void activateNext() {
             if (loading || query.end) return;
-            if (query.loadedPages >= MAX_AUTO_PAGES) {
-                reload(a, screen, query, query.page + query.loadedPages, "source-switcher");
-            } else requestNext();
+            requestNext();
         }
 
         private void refresh() {
             boolean finished = query.end;
             if (finished && next.hasFocus()) {
                 View fallback = !grid.cards.isEmpty() ? grid.cards.get(grid.cards.size() - 1)
-                        : previous.isShown() ? previous : last.getChildAt(0);
+                        : last.getChildAt(0);
                 fallback.requestFocus();
             }
             next.setVisibility(finished ? View.GONE : View.VISIBLE);
-            next.setText(loading ? "正在加载…" : failed ? "重试"
-                    : query.loadedPages >= MAX_AUTO_PAGES ? "下一组" : "加载更多");
+            next.setText(loading ? "正在加载…" : failed ? "重试" : "加载更多");
             grid.rewire();
             View anchor = last.getChildAt(0);
             for (int i = 1; i < last.getChildCount(); i++)
@@ -471,7 +464,7 @@ final class TvDoubanDiscovery {
         }
 
         private void requestNext() {
-            if (loading || query.end || query.loadedPages >= MAX_AUTO_PAGES) return;
+            if (loading || query.end) return;
             loading = true;
             failed = false;
             refresh();
@@ -503,6 +496,8 @@ final class TvDoubanDiscovery {
                     }
                     refresh();
                     TvFeaturedLists.restoreWhenReady(a, screen, results, startedAt);
+                    // Recheck after layout; short first pages may leave the boundary visible.
+                    if (!query.end) results.postOnAnimation(this::nearBottom);
                 });
             });
             query.request = job;

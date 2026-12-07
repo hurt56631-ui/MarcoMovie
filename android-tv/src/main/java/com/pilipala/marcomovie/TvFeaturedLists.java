@@ -21,8 +21,7 @@ import java.util.concurrent.Executors;
 /** Public film-list UI. Network and metadata parsing are never run on the UI thread. */
 final class TvFeaturedLists {
     private static final long DAY = 24 * 60 * 60 * 1000L;
-    private static final int HOME_SHELF_LIMIT = 20;
-    private static final int MAX_PAGE_CACHE = 32;
+     private static final int MAX_PAGE_CACHE = 32;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "tv-user-list-io");
         t.setDaemon(true);
@@ -261,8 +260,7 @@ final class TvFeaturedLists {
             if (!valid() || a.scroll == null) return;
             syncAccount();
             boolean wantSuggestion = suggestionIndex < 2;
-            if (loading || (!wantSuggestion && (exhausted
-                    || rows.size() - suggestionRows.size() >= HOME_SHELF_LIMIT))
+            if (loading || (!wantSuggestion && exhausted)
                     || (!forced && (home.isNavigating()
                         || (!wantSuggestion && android.os.SystemClock.uptimeMillis() < retryAfter)))) return;
             if (!forced) {
@@ -305,11 +303,19 @@ final class TvFeaturedLists {
                 List<Cms.Video> items = Collections.emptyList();
                 try {
                     // At most one discovery request and one film-list request for each step.
-                    if (pool.isEmpty() && categoryIndex < categories.size()) {
-                        currentCategory = categories.get(categoryIndex++);
-                        List<TvUserListData.ListInfo> next = new ArrayList<>(discover(currentCategory, 0));
-                        Collections.shuffle(next, new Random(day ^ currentCategory.hashCode()));
-                        for (TvUserListData.ListInfo list : next) if (seen.add(list.id)) pool.add(list);
+                    if (pool.isEmpty()) {
+                        if (currentCategory == null && categoryIndex < categories.size()) {
+                            currentCategory = categories.get(categoryIndex++);
+                            nextPage = 0;
+                        }
+                        if (currentCategory != null) {
+                            List<TvUserListData.ListInfo> next = new ArrayList<>(discover(currentCategory, nextPage));
+                            Collections.shuffle(next, new Random(day ^ currentCategory.hashCode() ^ nextPage));
+                            for (TvUserListData.ListInfo list : next) if (seen.add(list.id)) pool.add(list);
+                            nextPage++;
+                            // Empty or repeated pages end this category, not the entire home feed.
+                            if (next.size() < 20 || pool.isEmpty()) currentCategory = null;
+                        }
                     }
                     if (!pool.isEmpty()) {
                         selected = pool.remove(0);
@@ -318,7 +324,8 @@ final class TvFeaturedLists {
                 } catch (Exception ignored) {}
                 final TvUserListData.ListInfo result = selected;
                 final List<Cms.Video> videos = items;
-                final boolean done = pool.isEmpty() && categoryIndex >= categories.size();
+                final boolean done = pool.isEmpty() && currentCategory == null
+                        && categoryIndex >= categories.size();
                 a.ui.post(() -> {
                     loading = false;
                     if (!valid()) {
@@ -337,8 +344,8 @@ final class TvFeaturedLists {
                         home.buildCuratedShelf(shelf, result.title, "home-user-list:" + result.id,
                                 videos, cards, false);
                         a.gap(shelf, 20);
-                        exhausted = done || rows.size() - suggestionRows.size() >= HOME_SHELF_LIMIT;
-                        if (forced && more.hasFocus() && !cards.isEmpty()) {
+                        exhausted = done;
+                        if (more.hasFocus() && !cards.isEmpty()) {
                             cards.get(0).requestFocus();
                         }
                         home.wireNavigation();
@@ -350,8 +357,10 @@ final class TvFeaturedLists {
                         exhausted = done;
                     }
                     more.setText(exhausted ? "浏览全部片单" : failures > 0 ? "继续加载片单" : "加载更多精选片单");
-                    if (!exhausted && failures > 0 && failures < 3)
-                        footer.postDelayed(() -> maybeLoad(false), 2100);
+                    if (!exhausted) {
+                        if (failures == 0) footer.post(() -> maybeLoad(false));
+                        else if (failures < 3) footer.postDelayed(() -> maybeLoad(false), 2100);
+                    }
                 });
             });
         }
@@ -525,7 +534,15 @@ final class TvFeaturedLists {
         final List<View> cards = new ArrayList<>();
         final List<LinearLayout> rows = new ArrayList<>();
         final java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        final List<ImageView> artwork = new ArrayList<>();
+        final List<String> artworkUrls = new ArrayList<>();
+        final java.util.Set<Integer> boundArtwork = new java.util.HashSet<>();
+        final android.widget.ScrollView viewport;
+        android.view.ViewTreeObserver observer;
         Runnable nearEnd;
+        final Runnable updateArt = this::updateArtwork;
+        final android.view.ViewTreeObserver.OnScrollChangedListener onScroll = this::scheduleArtwork;
+        final android.view.ViewTreeObserver.OnGlobalLayoutListener onLayout = this::scheduleArtwork;
 
         FilmGrid(MainActivity a, LinearLayout parent, View above, LinearLayout pages) {
             this.a = a;
@@ -538,6 +555,76 @@ final class TvFeaturedLists {
                     - parent.getPaddingRight() - a.dp(120)) / cols - a.dp(12));
             h = Math.max(a.dp(92), Math.min(a.dp(190), Math.round(w * 1.46f)));
             parent.addView(pages);
+            viewport = a.scroll;
+            parent.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { observeArtwork(); }
+                @Override public void onViewDetachedFromWindow(View v) {
+                    if (observer != null && observer.isAlive()) {
+                        observer.removeOnScrollChangedListener(onScroll);
+                        observer.removeOnGlobalLayoutListener(onLayout);
+                    }
+                    observer = null;
+                    parent.removeCallbacks(updateArt);
+                    for (int index : boundArtwork) ImageLoader.unbind(artwork.get(index));
+                    boundArtwork.clear();
+                }
+            });
+            observeArtwork();
+        }
+
+        private void observeArtwork() {
+            if (viewport == null || observer != null || !parent.isAttachedToWindow()) return;
+            observer = viewport.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.addOnScrollChangedListener(onScroll);
+                observer.addOnGlobalLayoutListener(onLayout);
+            }
+            scheduleArtwork();
+        }
+
+        private void scheduleArtwork() {
+            parent.removeCallbacks(updateArt);
+            parent.postDelayed(updateArt, 70L);
+        }
+
+        private void bindArtwork(int index) {
+            if (index < 0 || index >= artwork.size() || !parent.isAttachedToWindow()) return;
+            String url = artworkUrls.get(index);
+            if (url.isEmpty() || !boundArtwork.add(index)) return;
+            a.poster(url, artwork.get(index));
+        }
+
+        private void updateArtwork() {
+            if (viewport == null || !parent.isAttachedToWindow() || rows.isEmpty()) return;
+            int[] parentPosition = new int[2], viewportPosition = new int[2];
+            parent.getLocationOnScreen(parentPosition);
+            viewport.getLocationOnScreen(viewportPosition);
+            // Overscan one viewport in either direction. Never discard the focused card.
+            int top = viewportPosition[1] - parentPosition[1] - viewport.getHeight();
+            int bottom = top + 3 * viewport.getHeight();
+            int lo = 0, hi = rows.size();
+            while (lo < hi) {
+                int mid = (lo + hi) >>> 1;
+                if (rows.get(mid).getBottom() < top) lo = mid + 1;
+                else hi = mid;
+            }
+            int first = lo;
+            hi = rows.size();
+            while (lo < hi) {
+                int mid = (lo + hi) >>> 1;
+                if (rows.get(mid).getTop() <= bottom) lo = mid + 1;
+                else hi = mid;
+            }
+            int start = first * cols, end = Math.min(cards.size(), lo * cols);
+            java.util.Iterator<Integer> iterator = boundArtwork.iterator();
+            while (iterator.hasNext()) {
+                int index = iterator.next();
+                if ((index < start || index >= end) && !cards.get(index).hasFocus()) {
+                    ImageLoader.unbind(artwork.get(index));
+                    iterator.remove();
+                }
+            }
+            for (int index = start; index < end; index++) bindArtwork(index);
         }
 
         List<Cms.Video> append(List<Cms.Video> items) {
@@ -567,6 +654,7 @@ final class TvFeaturedLists {
                 added.add(item);
             }
             rewire();
+            scheduleArtwork();
             return added;
         }
 
@@ -602,11 +690,15 @@ final class TvFeaturedLists {
             TvV17PosterCard.focus(a, card, title, false);
             card.setOnFocusChangeListener((v, focused) -> {
                 TvV17PosterCard.focus(a, card, title, focused);
-                if (focused && nearEnd != null && index >= Math.max(0, cards.size() - 2 * cols))
-                    parent.post(nearEnd);
+                if (focused) {
+                    bindArtwork(index);
+                    if (nearEnd != null && index >= Math.max(0, cards.size() - 2 * cols))
+                        parent.post(nearEnd);
+                }
             });
             card.setOnClickListener(v -> TvEpisodeFirstPaint.fromClick(() -> TvDetailHost.openCurated(a, item)));
-            if (item.poster != null && !item.poster.isEmpty()) a.poster(item.poster, art);
+            artwork.add(art);
+            artworkUrls.add(item.poster == null ? "" : item.poster.trim());
             return card;
         }
 

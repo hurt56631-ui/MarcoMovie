@@ -225,8 +225,12 @@ final class HomeScreen {
                     }
                     if (work != null) work.run();
                     if (scan && curatedHost != null) resumeVisibleMissingPosters(curatedHost);
-                    if (scan && libraryOnly && content != null) resumeVisibleMissingPosters(content);
+                    if (libraryOnly && content != null) {
+                        trimDistantPosters(content);
+                        if (scan) resumeVisibleMissingPosters(content);
+                    }
                     if (userFeed != null) {
+                        trimDistantPosters(userFeed.parent);
                         resumeVisibleMissingPosters(userFeed.parent);
                         userFeed.maybeLoad();
                     }
@@ -1394,6 +1398,30 @@ final class HomeScreen {
             }
         }
         return true;
+    }
+
+    private void trimDistantPosters(View rootView) {
+        if (!a.isTvDevice() || a.scroll == null || rootView == null) return;
+        int[] viewport = new int[2];
+        a.scroll.getLocationOnScreen(viewport);
+        int overscan = Math.max(a.dp(180), a.scroll.getHeight());
+        trimDistantPosters(rootView, viewport[1] - overscan,
+                viewport[1] + a.scroll.getHeight() + overscan, new int[2]);
+    }
+
+    private void trimDistantPosters(View view, int top, int bottom, int[] location) {
+        if (view instanceof AmbientPoster) {
+            AmbientPoster poster = (AmbientPoster) view;
+            if (poster.curatedItem == null && poster.libraryPosterUrl == null) return;
+            if (poster.getDrawable() == null && poster.getTag() == null) return;
+            poster.getLocationOnScreen(location);
+            if (location[1] + poster.getHeight() < top || location[1] > bottom)
+                poster.releaseOffscreenArtwork();
+        } else if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                trimDistantPosters(group.getChildAt(i), top, bottom, location);
+        }
     }
 
     private void resumeVisibleMissingPosters(View rootView) {
@@ -4429,7 +4457,7 @@ final class HomeScreen {
                                         }
                                     int oldWindow = state.windowStart;
                                     int focusIndex = previous;
-                                    if (added > 0 && previous >= windowEnd()) {
+                                    if (!a.isTvDevice() && added > 0 && previous >= windowEnd()) {
                                         state.windowStart =
                                                 (previous / windowSize()) * windowSize();
                                     }
@@ -4533,7 +4561,9 @@ final class HomeScreen {
     }
 
     int windowEnd() {
-        return Math.min(state.videos.size(), state.windowStart + windowSize());
+        // TV browsing is continuous. Far-away artwork is released independently of the row views.
+        return a.isTvDevice() ? state.videos.size()
+                : Math.min(state.videos.size(), state.windowStart + windowSize());
     }
 
     void showWindow(int start) {
@@ -4669,8 +4699,7 @@ final class HomeScreen {
                 || state.categoryFailed
                 || snapshot == null
                 || !renderedWindowComplete()) return;
-        // Never replace the current window while its cards still own focus.
-        // The explicit footer action advances a bounded window.
+        // Mobile keeps its previous bounded-window behavior; TV keeps every existing focus row.
         if (windowEnd() < state.videos.size()) return;
         if (state.page < state.pages) {
             loadCategory(false);
@@ -6117,6 +6146,15 @@ final class HomeScreen {
         String libraryPosterUrl;
         private long libraryRequestedAt = -10_000L;
         private int libraryRequestedGeneration = Integer.MIN_VALUE;
+
+        void releaseOffscreenArtwork() {
+            ImageLoader.unbind(this);
+            libraryRequestedGeneration = Integer.MIN_VALUE;
+            libraryRequestedAt = -10_000L;
+            requestedGeneration = Integer.MIN_VALUE;
+            requestedAt = -10_000L;
+            portraitFallbackDeferred = false;
+        }
 
         void requestLibraryArt(boolean focused) {
             if (libraryPosterUrl == null || libraryPosterUrl.isEmpty() || getDrawable() != null
