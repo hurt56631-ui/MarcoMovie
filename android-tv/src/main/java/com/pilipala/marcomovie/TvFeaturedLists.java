@@ -121,6 +121,8 @@ final class TvFeaturedLists {
         final java.util.Set<String> suggestedIds = new java.util.HashSet<>();
         long accountRevision = Long.MIN_VALUE;
         int suggestionIndex;
+        final android.content.SharedPreferences.OnSharedPreferenceChangeListener accountListener;
+        boolean observingAccount;
         long retryAfter;
         int nextPage;
         String currentCategory;
@@ -151,9 +153,35 @@ final class TvFeaturedLists {
             a.addButton(footer, more);
             a.addButton(footer, all);
             parent.addView(footer, new LinearLayout.LayoutParams(-1, a.dp(58)));
+            accountListener = (prefs, key) -> {
+                // Both account and revision are published by one apply(); a late account
+                // save after returning home must invalidate the old visible shelf too.
+                if (valid() && accountRevision != TvDoubanAccount.revision(a)) {
+                    syncAccount();
+                    maybeLoad();
+                }
+            };
+            parent.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { observeAccount(); }
+                @Override public void onViewDetachedFromWindow(View v) {
+                    if (observingAccount) TvDoubanAccount.unwatchRevision(a, accountListener);
+                    observingAccount = false;
+                }
+            });
+            if (parent.isAttachedToWindow()) observeAccount();
         }
 
-        View first() { return rows.isEmpty() ? more : rows.get(0).get(0); }
+        private void observeAccount() {
+            if (!observingAccount) {
+                observingAccount = true;
+                TvDoubanAccount.watchRevision(a, accountListener);
+            }
+        }
+
+        View first() {
+            for (List<View> row : rows) if (!row.isEmpty()) return row.get(0);
+            return more;
+        }
 
         // Also runs when the original home tree is reattached after account configuration.
         private void syncAccount() {
@@ -162,11 +190,16 @@ final class TvFeaturedLists {
             accountRevision = current;
             suggestionIndex = 0;
             suggestedIds.clear();
-            for (LinearLayout shelf : suggestionHosts) parent.removeView(shelf);
+            boolean removedFocus = false;
+            for (LinearLayout shelf : suggestionHosts) {
+                removedFocus |= shelf.hasFocus();
+                parent.removeView(shelf);
+            }
             rows.removeAll(suggestionRows);
             suggestionHosts.clear();
             suggestionRows.clear();
             home.wireNavigation();
+            if (removedFocus) first().requestFocus();
         }
 
         private List<Cms.Video> filterSuggestions(List<Cms.Video> items) {

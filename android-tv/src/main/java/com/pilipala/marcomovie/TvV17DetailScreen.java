@@ -2754,7 +2754,8 @@ final class TvV17DetailScreen {
                 member == null || member.avatarUrl == null ? "" : member.avatarUrl;
         LinearLayout card = host.vertical();
         // Stable across fallback/official-credit reordering; no positional identity.
-        card.setTag("detail-cast:" + (member != null && member.director ? "d:" : "a:") + safeName);
+        card.setTag("detail-cast:" + (member != null && member.director ? "d:" : "a:")
+                + (member != null && !member.doubanId.isEmpty() ? member.doubanId : safeName));
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         boolean canOpen = !host.privateMode && member != null && !safeName.isEmpty();
         card.setId(View.generateViewId());

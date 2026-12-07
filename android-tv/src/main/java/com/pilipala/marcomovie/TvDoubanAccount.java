@@ -60,6 +60,14 @@ final class TvDoubanAccount {
         return store(context).getLong(REVISION, 0L);
     }
 
+    static void watchRevision(Context context, SharedPreferences.OnSharedPreferenceChangeListener listener) {
+        store(context).registerOnSharedPreferenceChangeListener(listener);
+    }
+
+    static void unwatchRevision(Context context, SharedPreferences.OnSharedPreferenceChangeListener listener) {
+        store(context).unregisterOnSharedPreferenceChangeListener(listener);
+    }
+
     static final class Suggestions {
         final List<Cms.Video> items;
         final boolean withSession;
@@ -249,11 +257,13 @@ final class TvDoubanAccount {
                     data.put("session", value);
                     // No plaintext fallback, even on devices without a working keystore.
                     String encrypted = SecureStorage.encrypt(data.toString());
-                    if (encrypted.isEmpty() || !store(context).edit()
-                            .putString(ACCOUNT, encrypted)
-                            .putLong(REVISION, revision(context) + 1L).commit())
-                        throw new IllegalStateException("Unable to persist encrypted account");
-                    saved(a, screen, "本机配置已保存，尚未验证会话");
+                    if (encrypted.isEmpty())
+                        throw new IllegalStateException("Unable to encrypt account");
+                    // Publish the session and revision in one preference transaction; Android
+                    // updates its in-memory snapshot immediately and persists asynchronously.
+                    store(context).edit().putString(ACCOUNT, encrypted)
+                            .putLong(REVISION, revision(context) + 1L).apply();
+                    saved(a, screen, "本机配置已更新，尚未验证会话");
                 } catch (Exception e) {
                     saved(a, screen, "安全存储不可用或旧密钥失效，请清除本机配置后重试");
                 }
@@ -269,9 +279,9 @@ final class TvDoubanAccount {
         Context context = a.getApplicationContext();
         try {
             IO.execute(() -> {
-                boolean ok = store(context).edit().remove(ACCOUNT)
-                        .putLong(REVISION, revision(context) + 1L).commit();
-                saved(a, screen, ok ? "本机豆瓣配置已清除" : "清除失败，请重试");
+                store(context).edit().remove(ACCOUNT)
+                        .putLong(REVISION, revision(context) + 1L).apply();
+                saved(a, screen, "本机豆瓣配置已清除");
             });
         } catch (RejectedExecutionException busy) {
             a.toast("请求繁忙，请稍后重试");
