@@ -162,6 +162,8 @@ EXPERIMENT_HOSTS = {
 # and account. Keep review scoped to the adapter rather than permitting these
 # hosts in arbitrary public files. Synthetic media URLs stay test-scoped above.
 CLOUD_SHARE_HOSTS = {
+    # Read-only Douban film collection metadata, isolated to the related-works adapter.
+    'android-tv/src/main/java/com/pilipala/marcomovie/TvDoubanRelated.java': {'frodo.douban.com'},
     # Android TV's optional public episode metadata, official image host and attribution.
     'android-tv/src/main/java/com/pilipala/marcomovie/TvEpisodeMaze.java': {'api.tvmaze.com', 'static.tvmaze.com'},
     'android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java': {'www.tvmaze.com'},
