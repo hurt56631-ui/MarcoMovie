@@ -3710,7 +3710,6 @@ final class HomeScreen {
             for (VideoFilters.Definition def : definitions) {
                 if (!VideoFilters.allowedKey(def.key)) def.remote = false;
             }
-        if (a.isTvDevice()) VideoFilters.addLocalOrderIfNeeded(definitions);
         return definitions;
     }
 
@@ -4436,32 +4435,6 @@ final class HomeScreen {
     }
 
     void drawGrid(boolean append) {
-        String order = VideoFilters.localOrder(state.selectedFilters);
-        if (!order.isEmpty()) {
-            // Sort every loaded page together. Re-anchor the same movie rather than the old index.
-            View focus = a.getCurrentFocus();
-            String tag = pendingFocus != null ? pendingFocus
-                    : focus == null ? "" : String.valueOf(focus.getTag());
-            Cms.Video anchor = null;
-            if (tag.startsWith("home-video:")) {
-                try {
-                    int index = Integer.parseInt(tag.substring("home-video:".length()));
-                    if (index >= 0 && index < state.videos.size()) anchor = state.videos.get(index);
-                } catch (NumberFormatException ignored) {}
-            }
-            VideoFilters.sortLoaded(state.videos, order);
-            if (anchor != null) {
-                int index = state.videos.indexOf(anchor);
-                if (index >= 0) {
-                    if (index < state.windowStart || index >= windowEnd()) {
-                        state.windowStart = (index / windowSize()) * windowSize();
-                    }
-                    pendingFocus = "home-video:" + index;
-                    if (a.current != null) a.current.focus = pendingFocus;
-                }
-            }
-            append = false;
-        }
         cancelGrid();
         int existing = state.windowStart;
         for (List<View> row : rows) existing += row.size();
@@ -4484,7 +4457,6 @@ final class HomeScreen {
             status.setVisibility(View.VISIBLE);
         } else {
             String note = state.activeFilterNote == null ? "" : state.activeFilterNote.trim();
-            if (!order.isEmpty()) note = "排序仅针对已加载影片（" + state.videos.size() + " 部）";
             status.setText(
                     note.isEmpty()
                             ? "已筛选出 " + state.videos.size() + " 部影片"
