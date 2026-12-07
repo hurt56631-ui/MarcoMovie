@@ -82,6 +82,7 @@ final class HomeAmbient extends View {
                 if (token != posterBackdropRevision || generation != a.generation
                         || !posterBackdropEnabled || !isAttachedToWindow() || image != wanted) {
                     if (result != null) result.recycle();
+                    if (token == posterBackdropRevision) posterBackdropSource = null;
                     return;
                 }
                 if (result != null) {

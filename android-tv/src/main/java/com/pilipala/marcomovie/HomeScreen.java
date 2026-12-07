@@ -42,6 +42,37 @@ final class HomeScreen {
     View curatedHeroBtn;
     int curatedHeroHeightPx;
     HeroBackdropStageView heroBackdropStage;
+    private View pinnedHero;
+
+    private boolean fixedHero() {
+        return recommendationOnly && fullBleedTvHero;
+    }
+
+    private final View.OnLayoutChangeListener fixedHeroClip =
+            (v, l, t, r, b, ol, ot, or, ob) ->
+                    v.setClipBounds(new Rect(0, 0, r - l, b - t));
+
+    private void mountFixedHero(View hero, int height) {
+        if (!(a.scroll.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams viewport = (FrameLayout.LayoutParams) a.scroll.getLayoutParams();
+        viewport.topMargin = hero == null ? 0 : height;
+        a.scroll.setLayoutParams(viewport);
+        a.scroll.removeOnLayoutChangeListener(fixedHeroClip);
+        if (hero == null) {
+            a.scroll.setClipBounds(null);
+            return;
+        }
+        pinnedHero = hero;
+        a.root.addView(
+                hero,
+                Math.max(0, a.root.indexOfChild(a.scroll)),
+                new FrameLayout.LayoutParams(-1, height, Gravity.TOP));
+        // The scroll viewport cannot draw over the independent upper information panel.
+        a.scroll.setClipChildren(true);
+        a.scroll.setClipToPadding(true);
+        a.scroll.addOnLayoutChangeListener(fixedHeroClip);
+        a.scroll.setClipBounds(new Rect(0, 0, a.scroll.getWidth(), a.scroll.getHeight()));
+    }
     HeroAmbientPlaceholderView heroAmbientPlaceholder;
     HeroCoverImageView heroArt;
     HeroFeatherScrimView heroFeatherScrim;
@@ -421,7 +452,7 @@ final class HomeScreen {
                                                                     || pendingSwitchAnchor
                                                                             .userMovedFocus) {
                                                                 View match =
-                                                                        curatedHost.findViewWithTag(
+                                                                        a.root.findViewWithTag(
                                                                                 restoreCuratedTag);
                                                                 if (match != null
                                                                         && match.isShown()) {
@@ -603,7 +634,7 @@ final class HomeScreen {
                     boolean scrolling = lastHomeScrollY[0] != Integer.MIN_VALUE;
                     lastHomeScrollY[0] = sy;
                     if (scrolling) beginNavigation();
-                    if (a.homeDock != null) a.homeDock.onScrollY(sy);
+                    if (a.homeDock != null) a.homeDock.onScrollY(fixedHero() ? 0 : sy);
                     syncBackdropScrollState(sy);
                     if (ambient != null && !navigationBusy) {
                         ambient.setScrollReveal(
@@ -1702,6 +1733,12 @@ final class HomeScreen {
         cancelHeroPreview();
         pendingColdMovieShelf = null;
         curatedHost.removeAllViews();
+        if (pinnedHero != null) {
+            if (pinnedHero.getParent() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) pinnedHero.getParent()).removeView(pinnedHero);
+            }
+            pinnedHero = null;
+        }
         curatedHeroBtn = null;
         curatedHeroHeightPx = 0;
         heroEyebrowView = null;
@@ -1727,9 +1764,14 @@ final class HomeScreen {
             }
             View heroView = buildCuratedHeroCard(catalog.hero);
             int heroH = heroItemHeightPx();
-            curatedHost.addView(heroView, new LinearLayout.LayoutParams(-1, heroH));
-            a.gap(curatedHost, fullBleedTvHero ? 4 : 20);
+            if (fixedHero()) {
+                mountFixedHero(heroView, heroH);
+            } else {
+                curatedHost.addView(heroView, new LinearLayout.LayoutParams(-1, heroH));
+                a.gap(curatedHost, fullBleedTvHero ? 4 : 20);
+            }
         } else {
+            if (fixedHero()) mountFixedHero(null, 0);
             detachBackdropStageFromRoot();
         }
         curatedFirstShelfHost = a.vertical();
@@ -2201,14 +2243,15 @@ final class HomeScreen {
 
     private boolean heroVisibleForArtwork(boolean topLibraryRow) {
         int scrollY = a.scroll == null ? 0 : a.scroll.getScrollY();
-        return !fullBleedTvHero
+        return fixedHero()
+                || !fullBleedTvHero
                 || heroVisibleForArtwork(scrollY, heroBackdropStageHeightPx, topLibraryRow);
     }
 
     private void syncBackdropScrollState(int scrollY) {
         if (heroBackdropStage == null) return;
-        float alpha = computeBackdropScrollAlpha(scrollY, heroBackdropStageHeightPx);
-        float parallaxY = computeBackdropParallaxY(scrollY, heroBackdropStageHeightPx);
+        float alpha = fixedHero() ? 1f : computeBackdropScrollAlpha(scrollY, heroBackdropStageHeightPx);
+        float parallaxY = fixedHero() ? 0f : computeBackdropParallaxY(scrollY, heroBackdropStageHeightPx);
         // Group alpha on the large layered hero allocates a full offscreen target on older HWUI.
         // During travel draw its normal opaque composition or cull it; restore exact art on idle.
         if (navigationBusy && android.os.Build.VERSION.SDK_INT <= 28) {
@@ -2237,7 +2280,7 @@ final class HomeScreen {
     private void maybeFollowCardAmbient(ImageView art) {
         if (ambient == null || art == null) return;
         int sy = a.scroll != null ? a.scroll.getScrollY() : 0;
-        if (shouldAllowCardAmbientFollow(fullBleedTvHero, sy, heroBackdropStageHeightPx)) {
+        if (!fixedHero() && shouldAllowCardAmbientFollow(fullBleedTvHero, sy, heroBackdropStageHeightPx)) {
             ambient.follow(art);
         }
     }
@@ -2720,6 +2763,10 @@ final class HomeScreen {
         int winHDp = Math.round(a.windowHeight() / density);
         boolean tvTopBar = a.homeDock != null && a.homeDock.tvTopLabeled;
         int heroHeightDp = computeCuratedHeroHeightDp(winHDp, fullBleedTvHero, tvTopBar);
+        if (fixedHero()) {
+            // Keep a dedicated bottom viewport large enough for a complete recommendation row.
+            heroHeightDp = Math.min(heroHeightDp, Math.round(winHDp * 0.60f));
+        }
         curatedHeroHeightPx = fullBleedTvHero ? a.dp(heroHeightDp) : 0;
 
         final FrameLayout hero = new FrameLayout(a);
@@ -4565,6 +4612,11 @@ final class HomeScreen {
             if (more.getVisibility() != View.VISIBLE) more.setVisibility(View.VISIBLE);
             return;
         }
+        if (state != null && state.ready && windowEnd() < state.videos.size()) {
+            more.setText("继续浏览");
+            more.setVisibility(View.VISIBLE);
+            return;
+        }
         if (!more.hasFocus() && more.getVisibility() != View.GONE) {
             more.setVisibility(View.GONE);
         }
@@ -5487,7 +5539,10 @@ final class HomeScreen {
         if (focus == null || a.scroll == null) return false;
         android.view.ViewParent parent = focus.getParent();
         while (parent != null && parent != a.scroll) parent = parent.getParent();
-        if (parent != a.scroll) return false;
+        boolean pinned = a.current != null && a.current.retainedHome != null
+                && focus == a.current.retainedHome.curatedHeroBtn
+                && a.current.retainedHome.fixedHero();
+        if (parent != a.scroll && !pinned) return false;
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
                 && a.current != null
                 && a.current.retainedHome != null) {
@@ -5516,7 +5571,8 @@ final class HomeScreen {
         if (id == View.NO_ID) return false;
         if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
         View target = a.root.findViewById(id);
-        if (target == null || !target.isShown() || !target.isFocusable()) return false;
+        if (target == null || !target.isShown() || !target.isFocusable() || !target.isEnabled())
+            return false;
         if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN
                 && target == focus
                 && a.current != null
@@ -5531,7 +5587,7 @@ final class HomeScreen {
                                 && a.root.findViewWithTag("home-curated-hero-play") == null)
                         || (target == focus && a.scroll.getScrollY() < a.dp(120)))) {
             a.smoothHomeScroll(0);
-        } else if (!(a.scroll instanceof TvScrollView))
+        } else if (!(a.scroll instanceof TvScrollView) && target != focus)
             target.requestRectangleOnScreen(
                     new Rect(0, -a.dp(12), target.getWidth(), target.getHeight() + a.dp(12)),
                     false);

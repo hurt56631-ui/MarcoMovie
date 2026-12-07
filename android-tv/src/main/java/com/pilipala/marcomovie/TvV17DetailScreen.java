@@ -393,7 +393,6 @@ final class TvV17DetailScreen {
     private final TextView synopsisView;
     private final Button synopsisMoreBtn;
     private final LinearLayout buttonsRow;
-    private TextView actionHint;
     private final LinearLayout scrollCueView;
     private final View scrollCueArrow;
     private android.animation.ObjectAnimator scrollCueBobAnim;
@@ -517,9 +516,6 @@ final class TvV17DetailScreen {
         // Full-bleed cinema backdrop with Apple TV+ left-aligned directional vignette
         cover = new ImmersivePoster(a, "detail-cover");
         cover.immersiveMode = true;
-        // Keep artwork decoding and ambient sampling attached, but never show a portrait card.
-        cover.setAlpha(0f);
-        cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         cover.setVideoIdentity(site.key, video);
         SeriesScrapeStore.OverrideRecord initScrapeOv =
                 SeriesScrapeStore.load(a, site.key, video.id, video.title, video.year);
@@ -528,6 +524,7 @@ final class TvV17DetailScreen {
         }
         cover.backdrop.setTag("detail-backdrop");
         cover.backdrop.leftAlignedHero = true;
+        // Keep the official cinematic layout, without a separate portrait fallback.
         cover.backdrop.allowPortraitFallback = false;
         cover.backdrop.ambientColor = initialAmbient;
         cover.onAmbientChanged = color -> view.setBackgroundColor(color);
@@ -616,11 +613,6 @@ final class TvV17DetailScreen {
         topBarContainer.setPadding(a.dp(sidePadDp), a.dp(18), a.dp(sidePadDp), a.dp(10));
         back = DetailScreen.glassNavButton(a, "‹ 返回", "detail-back", false, actions::back);
         back.setId(View.generateViewId());
-        // Preserve the original 66dp breathing space and scrim; use the remote/system Back key.
-        back.setVisibility(View.INVISIBLE);
-        back.setFocusable(false);
-        back.setClickable(false);
-        back.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         topBarContainer.addView(
                 back,
                 new FrameLayout.LayoutParams(
@@ -782,12 +774,11 @@ final class TvV17DetailScreen {
         play.setEnabled(playEnabled);
         play.setSingleLine(true);
         play.setEllipsize(TextUtils.TruncateAt.END);
-        play.setMinWidth(0);
-        play.setMinimumWidth(0);
+        play.setMinWidth(a.dp(146));
+        play.setMinimumWidth(a.dp(146));
         play.setMaxWidth(a.dp(226));
-        play.setMinimumHeight(a.dp(56));
-        setCinemaPlayLabel(playLabel);
-        styleCinemaPlay(false);
+        play.setPadding(a.dp(22), 0, a.dp(22), 0);
+        DetailScreen.styleHeroPlayButton(a, play, false);
         play.setOnFocusChangeListener(
                 (v, focused) -> {
                     if (focused) {
@@ -796,11 +787,11 @@ final class TvV17DetailScreen {
                             scroll.moveTo(0);
                         }
                     }
-                    styleCinemaPlay(focused);
+                    DetailScreen.styleHeroPlayButton(a, play, focused);
                 });
-        buttonsRow.addView(play, new LinearLayout.LayoutParams(-2, a.dp(56)));
+        buttonsRow.addView(play, new LinearLayout.LayoutParams(-2, a.dp(46)));
 
-        favorite = a.button("", "detail-favorite", actions::favorite);
+        favorite = a.button("♡ 收藏", "detail-favorite", actions::favorite);
         favorite.setId(View.generateViewId());
         favorite.setSingleLine(true);
         favorite.setEllipsize(TextUtils.TruncateAt.END);
@@ -818,10 +809,9 @@ final class TvV17DetailScreen {
                         }
                     }
                     styleHeartFavorite(focused, favorite.isSelected());
-                    showActionHint(favorite, focused);
                 });
         setFavorite(isFavorite);
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(a.dp(42), a.dp(42));
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(-2, a.dp(46));
         favLp.leftMargin = a.dp(10);
         buttonsRow.addView(favorite, favLp);
 
@@ -846,8 +836,7 @@ final class TvV17DetailScreen {
         allSourceSearchBtn.setEllipsize(TextUtils.TruncateAt.END);
         allSourceSearchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         allSourceSearchBtn.setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10));
-        allSourceSearchBtn.setContentDescription("全源搜索");
-        styleCinemaIcon(allSourceSearchBtn, "search", false, false);
+        DetailScreen.styleGlassButton(a, allSourceSearchBtn, false, false);
         allSourceSearchBtn.setOnFocusChangeListener(
                 (v, focused) -> {
                     if (focused) {
@@ -856,10 +845,9 @@ final class TvV17DetailScreen {
                             scroll.moveTo(0);
                         }
                     }
-                    styleCinemaIcon(allSourceSearchBtn, "search", focused, false);
-                    showActionHint(allSourceSearchBtn, focused);
+                    DetailScreen.styleGlassButton(a, allSourceSearchBtn, focused, false);
                 });
-        LinearLayout.LayoutParams allSearchLp = new LinearLayout.LayoutParams(a.dp(42), a.dp(42));
+        LinearLayout.LayoutParams allSearchLp = new LinearLayout.LayoutParams(-2, a.dp(46));
         allSearchLp.leftMargin = a.dp(10);
         buttonsRow.addView(allSourceSearchBtn, allSearchLp);
 
@@ -878,8 +866,7 @@ final class TvV17DetailScreen {
         scrapeBtn.setEllipsize(TextUtils.TruncateAt.END);
         scrapeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         scrapeBtn.setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10));
-        scrapeBtn.setContentDescription("片头片尾 / 刮削");
-        styleCinemaIcon(scrapeBtn, "settings", false, false);
+        DetailScreen.styleGlassButton(a, scrapeBtn, false, false);
         scrapeBtn.setOnFocusChangeListener(
                 (v, focused) -> {
                     if (focused) {
@@ -888,10 +875,9 @@ final class TvV17DetailScreen {
                             scroll.moveTo(0);
                         }
                     }
-                    styleCinemaIcon(scrapeBtn, "settings", focused, false);
-                    showActionHint(scrapeBtn, focused);
+                    DetailScreen.styleGlassButton(a, scrapeBtn, focused, false);
                 });
-        LinearLayout.LayoutParams scrapeBtnLp = new LinearLayout.LayoutParams(a.dp(42), a.dp(42));
+        LinearLayout.LayoutParams scrapeBtnLp = new LinearLayout.LayoutParams(-2, a.dp(46));
         scrapeBtnLp.leftMargin = a.dp(10);
         buttonsRow.addView(scrapeBtn, scrapeBtnLp);
 
@@ -910,8 +896,7 @@ final class TvV17DetailScreen {
         seasonsBtn.setEllipsize(TextUtils.TruncateAt.END);
         seasonsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         seasonsBtn.setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10));
-        seasonsBtn.setContentDescription("选季");
-        styleCinemaIcon(seasonsBtn, "seasons", false, false);
+        DetailScreen.styleGlassButton(a, seasonsBtn, false, false);
         seasonsBtn.setOnFocusChangeListener(
                 (v, focused) -> {
                     if (focused) {
@@ -920,10 +905,9 @@ final class TvV17DetailScreen {
                             scroll.moveTo(0);
                         }
                     }
-                    styleCinemaIcon(seasonsBtn, "seasons", focused, false);
-                    showActionHint(seasonsBtn, focused);
+                    DetailScreen.styleGlassButton(a, seasonsBtn, focused, false);
                 });
-        LinearLayout.LayoutParams seasonBtnLp = new LinearLayout.LayoutParams(a.dp(42), a.dp(42));
+        LinearLayout.LayoutParams seasonBtnLp = new LinearLayout.LayoutParams(-2, a.dp(46));
         seasonBtnLp.leftMargin = a.dp(10);
         buttonsRow.addView(seasonsBtn, seasonBtnLp);
 
@@ -950,11 +934,6 @@ final class TvV17DetailScreen {
                         });
         switchSourceBtn.setId(View.generateViewId());
         switchSourceBtn.setVisibility(View.GONE);
-
-        actionHint = a.text("", 11.5f, 0xe8ffffff);
-        actionHint.setSingleLine(true);
-        actionHint.setVisibility(View.INVISIBLE);
-        heroColumn.addView(actionHint, new LinearLayout.LayoutParams(-1, a.dp(16)));
 
         // 5. Subtitle beneath primary actions showing last played route resource / progress
         episodeFileView =
@@ -2236,8 +2215,17 @@ final class TvV17DetailScreen {
                                 ? tier3GridRows.get(0).get(0).getId()
                                 : View.NO_ID;
 
+        int belowBackId =
+                synopsisMoreBtn.getVisibility() == View.VISIBLE
+                        ? synopsisMoreBtn.getId()
+                        : primaryEntryId;
+        back.setNextFocusUpId(back.getId());
+        back.setNextFocusLeftId(back.getId());
+        back.setNextFocusRightId(back.getId());
+        back.setNextFocusDownId(belowBackId);
+
         if (synopsisMoreBtn.getVisibility() == View.VISIBLE) {
-            synopsisMoreBtn.setNextFocusUpId(synopsisMoreBtn.getId());
+            synopsisMoreBtn.setNextFocusUpId(back.getId());
             synopsisMoreBtn.setNextFocusDownId(primaryEntryId);
             synopsisMoreBtn.setNextFocusLeftId(synopsisMoreBtn.getId());
             synopsisMoreBtn.setNextFocusRightId(synopsisMoreBtn.getId());
@@ -2246,7 +2234,7 @@ final class TvV17DetailScreen {
         int abovePrimaryId =
                 synopsisMoreBtn.getVisibility() == View.VISIBLE
                         ? synopsisMoreBtn.getId()
-                        : View.NO_ID;
+                        : back.getId();
         int belowPrimaryId =
                 tier1EntryId != View.NO_ID
                         ? tier1EntryId
@@ -2256,9 +2244,6 @@ final class TvV17DetailScreen {
                                         ? tier3ControlsEntryId
                                         : tier3GridEntryId));
         wireHorizontalRow(primaryButtons, abovePrimaryId, belowPrimaryId);
-        if (abovePrimaryId == View.NO_ID) {
-            for (Button primary : primaryButtons) primary.setNextFocusUpId(primary.getId());
-        }
 
         int belowTier1Id =
                 tier2EntryId != View.NO_ID
@@ -2448,8 +2433,8 @@ final class TvV17DetailScreen {
         if (action == SourceHero.PLAY) return;
         heroRetriesSource = action == SourceHero.RETRY;
         play.setEnabled(heroRetriesSource);
-        setCinemaPlayLabel(action.label);
-        styleCinemaPlay(play.hasFocus());
+        play.setText(action.label);
+        DetailScreen.styleHeroPlayButton(host, play, play.hasFocus());
         wireWorkbenchFocusLinks();
     }
 
@@ -2464,7 +2449,7 @@ final class TvV17DetailScreen {
         if (action == null || label == null || label.trim().isEmpty()) {
             seasonsBtn.setVisibility(View.GONE);
         } else {
-            seasonsBtn.setContentDescription(label.trim());
+            seasonsBtn.setText(label.trim());
             seasonsBtn.setVisibility(View.VISIBLE);
         }
         wireWorkbenchFocusLinks();
@@ -2529,8 +2514,8 @@ final class TvV17DetailScreen {
         boolean playable = Cms.hasPlayableLines(this.video);
         heroRetriesSource = false;
         play.setEnabled(playable);
-        setCinemaPlayLabel(playLabel);
-        styleCinemaPlay(play.hasFocus());
+        play.setText(playLabel != null && !playLabel.isEmpty() ? playLabel : "► 开始播放");
+        DetailScreen.styleHeroPlayButton(host, play, play.hasFocus());
         episodesBtn.setEnabled(playable);
         episodesBtn.setVisibility(View.GONE);
         if (episodesButtonLabel != null && !episodesButtonLabel.isEmpty()) {
@@ -2932,153 +2917,43 @@ final class TvV17DetailScreen {
         return card;
     }
 
-    private void setCinemaPlayLabel(String raw) {
-        String label = raw == null ? "" : raw.trim().replaceFirst("^[►▶▷]\\s*", "");
-        if (label.isEmpty() || "开始播放".equals(label)) label = "播放";
-        play.setText(label);
-        play.setContentDescription(label);
-    }
-
-    private void styleCinemaPlay(boolean focused) {
-        FocusMotion.unclipAncestors(play);
-        play.setBackground(null);
-        play.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        play.setPadding(host.dp(2), 0, host.dp(6), 0);
-        play.setCompoundDrawablePadding(host.dp(9));
-        play.setTextColor(0xfff5f5f7);
-        play.setTypeface(null, Typeface.BOLD);
-        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        CinemaIcon icon = new CinemaIcon(heroRetriesSource ? "retry" : "play",
-                focused ? 0xffffffff : 0xffeeeeef, 0xff30343c, false);
-        icon.setBounds(0, 0, host.dp(52), host.dp(52));
-        play.setCompoundDrawables(icon, null, null, null);
-        play.setAlpha(play.isEnabled() ? 1f : 0.52f);
-        play.setElevation(0f);
-        float scale = focused && !host.reduced ? 1.045f : 1f;
-        play.animate().scaleX(scale).scaleY(scale).setDuration(host.reduced ? 0 : 140).start();
-    }
-
-    private void styleCinemaIcon(Button button, String kind, boolean focused, boolean selected) {
-        FocusMotion.unclipAncestors(button);
-        button.setText("");
-        button.setGravity(Gravity.CENTER);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setMinHeight(host.dp(42));
-        button.setMinimumHeight(host.dp(42));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(focused ? 0xfff5f5f7 : selected ? 0x45ff453a : 0x58181d28);
-        if (!focused) bg.setStroke(Math.max(1, host.dp(1)), 0x38ffffff);
-        button.setBackground(bg);
-        int inset = host.dp(10);
-        button.setPadding(inset, 0, inset, 0);
-        int color = focused ? (selected ? 0xffd92d20 : 0xff151923)
-                : selected ? 0xffff6b63 : 0xfff5f5f7;
-        CinemaIcon icon = new CinemaIcon(kind, 0, color, selected);
-        icon.setBounds(0, 0, host.dp(22), host.dp(22));
-        button.setCompoundDrawablePadding(0);
-        button.setCompoundDrawables(icon, null, null, null);
-        button.setElevation(0f);
-        float scale = focused && !host.reduced ? 1.06f : 1f;
-        button.animate().scaleX(scale).scaleY(scale).setDuration(host.reduced ? 0 : 130).start();
-    }
-
-    private void showActionHint(Button button, boolean focused) {
-        if (actionHint == null) return;
-        if (focused) {
-            actionHint.setText(button.getContentDescription());
-            actionHint.setVisibility(View.VISIBLE);
-        } else if (TextUtils.equals(actionHint.getText(), button.getContentDescription())) {
-            actionHint.setVisibility(View.INVISIBLE);
-        }
-    }
-
     private void styleHeartFavorite(boolean focused, boolean selected) {
-        styleCinemaIcon(favorite, "heart", focused, selected);
+        FocusMotion.unclipAncestors(favorite);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setCornerRadius(host.dp(23));
+        if (focused) {
+            d.setColor(0xffffffff);
+            d.setStroke(Math.max(1, host.dp(1.5f)), 0xffffffff);
+            favorite.setTextColor(selected ? 0xffd92d20 : 0xff14161c);
+            favorite.setTypeface(null, Typeface.BOLD);
+            favorite.setElevation(host.dp(6));
+            float s = host.reduced ? 1f : 1.04f;
+            favorite.animate().scaleX(s).scaleY(s).setDuration(host.reduced ? 0 : 130).start();
+        } else if (selected) {
+            d.setColor(0x3aff3b30);
+            d.setStroke(Math.max(1, host.dp(1)), 0x80ff453a);
+            favorite.setTextColor(0xffff6b63);
+            favorite.setTypeface(null, Typeface.BOLD);
+            favorite.setElevation(0);
+            favorite.animate().scaleX(1f).scaleY(1f).setDuration(host.reduced ? 0 : 130).start();
+        } else {
+            d.setColor(0x58181d28);
+            d.setStroke(Math.max(1, host.dp(1)), 0x42ffffff);
+            favorite.setTextColor(0xecffffff);
+            favorite.setTypeface(null, Typeface.NORMAL);
+            favorite.setElevation(0);
+            favorite.animate().scaleX(1f).scaleY(1f).setDuration(host.reduced ? 0 : 130).start();
+        }
+        favorite.setBackground(d);
+        favorite.setPadding(host.dp(18), host.dp(10), host.dp(18), host.dp(10));
     }
 
     void setFavorite(boolean selected) {
+        favorite.setText(selected ? "♥ 已收藏" : "♡ 收藏");
         favorite.setSelected(selected);
         favorite.setContentDescription(selected ? "已收藏，点击取消收藏" : "收藏");
         styleHeartFavorite(favorite.hasFocus(), selected);
-        if (favorite.hasFocus()) showActionHint(favorite, true);
-    }
-
-    /** Drawable controls preserve the original Button action, tag and focus wiring. */
-    private static final class CinemaIcon extends android.graphics.drawable.Drawable {
-        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final String kind;
-        private final int circle, ink;
-        private final boolean selected;
-        CinemaIcon(String kind, int circle, int ink, boolean selected) {
-            this.kind = kind;
-            this.circle = circle;
-            this.ink = ink;
-            this.selected = selected;
-        }
-        @Override public void draw(android.graphics.Canvas c) {
-            android.graphics.Rect b = getBounds();
-            if (b.isEmpty()) return;
-            int save = c.save();
-            c.translate(b.left, b.top);
-            c.scale(b.width() / 24f, b.height() / 24f);
-            p.setStyle(android.graphics.Paint.Style.FILL);
-            if (circle != 0) {
-                p.setColor(circle);
-                c.drawCircle(12, 12, 11.7f, p);
-            }
-            p.setColor(ink);
-            p.setStrokeWidth(1.8f);
-            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            android.graphics.Path path = new android.graphics.Path();
-            if ("play".equals(kind)) {
-                path.moveTo(9.5f, 7.2f);
-                path.lineTo(17f, 12);
-                path.lineTo(9.5f, 16.8f);
-                path.close();
-                c.drawPath(path, p);
-            } else if ("retry".equals(kind)) {
-                p.setStyle(android.graphics.Paint.Style.STROKE);
-                c.drawArc(6, 6, 18, 18, -60, 290, false, p);
-                c.drawLine(16.9f, 6.3f, 18.1f, 10.1f, p);
-                c.drawLine(18.1f, 10.1f, 14.2f, 9.7f, p);
-            } else if ("heart".equals(kind)) {
-                p.setStyle(selected ? android.graphics.Paint.Style.FILL : android.graphics.Paint.Style.STROKE);
-                path.moveTo(12, 20);
-                path.cubicTo(9, 17.4f, 3.1f, 13.3f, 3.1f, 8.8f);
-                path.cubicTo(3.1f, 4.1f, 9.2f, 2.7f, 12, 7);
-                path.cubicTo(14.8f, 2.7f, 20.9f, 4.1f, 20.9f, 8.8f);
-                path.cubicTo(20.9f, 13.3f, 15, 17.4f, 12, 20);
-                path.close();
-                c.drawPath(path, p);
-            } else if ("search".equals(kind)) {
-                p.setStyle(android.graphics.Paint.Style.STROKE);
-                c.drawCircle(10, 10, 6, p);
-                c.drawLine(14.5f, 14.5f, 20, 20, p);
-            } else if ("settings".equals(kind)) {
-                p.setStyle(android.graphics.Paint.Style.STROKE);
-                for (int i = 0; i < 3; i++) {
-                    float y = 5 + 7 * i;
-                    float x = i == 1 ? 16 : 8;
-                    c.drawLine(3, y, x - 2.8f, y, p);
-                    c.drawLine(x + 2.8f, y, 21, y, p);
-                    c.drawCircle(x, y, 2.4f, p);
-                }
-            } else {
-                p.setStyle(android.graphics.Paint.Style.STROKE);
-                for (int i = 0; i < 3; i++) {
-                    float y = 5 + 7 * i;
-                    c.drawLine(8, y, 20, y, p);
-                    c.drawCircle(4, y, 0.8f, p);
-                }
-            }
-            c.restoreToCount(save);
-        }
-        @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter filter) { p.setColorFilter(filter); }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private void updateScrollCueForScrollY(int scrollY) {
