@@ -418,6 +418,7 @@ final class TvV17DetailScreen {
 
     private final LinearLayout castSection;
     private final LinearLayout castRow;
+    private TvDoubanExtras.ReviewPanel doubanReviews;
 
     private int topBarSafeInsetPx;
     private View artisticTitleView;
@@ -1291,6 +1292,12 @@ final class TvV17DetailScreen {
         LinearLayout.LayoutParams seasonLp = new LinearLayout.LayoutParams(-1, -2);
         seasonLp.topMargin = a.dp(22);
         content.addView(seasonHost, seasonLp);
+        if (!a.privateMode) {
+            doubanReviews = new TvDoubanExtras.ReviewPanel(a, scroll, this::wireWorkbenchFocusLinks);
+            content.addView(doubanReviews.view);
+            doubanReviews.setSubject(ImmersivePoster.extractDirectDoubanId(video),
+                    ImmersivePoster.likelySeries(video) ? "tv" : "movie");
+        }
 
         refreshTier1Rail();
         rebuildInlineLineAndEpisodeTiers(null);
@@ -1323,6 +1330,9 @@ final class TvV17DetailScreen {
                 details -> {
                     if (details == null) return;
                     officialDetails = details;
+                    if (doubanReviews != null && !details.doubanSubjectId.isEmpty()) {
+                        doubanReviews.setSubject(details.doubanSubjectId, details.doubanSubjectKind);
+                    }
                     if (details.doubanScore >= 2.0 || details.rtPercent > 0) {
                         applyRatings(details.doubanScore, details.rtPercent);
                     } else {
@@ -2231,6 +2241,9 @@ final class TvV17DetailScreen {
             synopsisMoreBtn.setNextFocusRightId(synopsisMoreBtn.getId());
         }
 
+        int extraEntryId = detailExtrasEntryId();
+        if (tier3GridEntryId == View.NO_ID) tier3GridEntryId = extraEntryId;
+
         int abovePrimaryId =
                 synopsisMoreBtn.getVisibility() == View.VISIBLE
                         ? synopsisMoreBtn.getId()
@@ -2297,10 +2310,42 @@ final class TvV17DetailScreen {
                     List<View> nextRow = tier3GridRows.get(r + 1);
                     btn.setNextFocusDownId(nextRow.get(Math.min(c, nextRow.size() - 1)).getId());
                 } else {
-                    btn.setNextFocusDownId(btn.getId());
+                    btn.setNextFocusDownId(extraEntryId == View.NO_ID ? btn.getId() : extraEntryId);
                 }
             }
         }
+        int lastWorkbenchId = primaryEntryId;
+        if (tier1EntryId != View.NO_ID) lastWorkbenchId = tier1EntryId;
+        if (tier2EntryId != View.NO_ID) lastWorkbenchId = tier2EntryId;
+        if (tier3ControlsEntryId != View.NO_ID) lastWorkbenchId = tier3ControlsEntryId;
+        if (!tier3GridRows.isEmpty()) {
+            List<View> last = tier3GridRows.get(tier3GridRows.size() - 1);
+            if (!last.isEmpty()) lastWorkbenchId = last.get(0).getId();
+        }
+        wireDetailExtras(lastWorkbenchId);
+    }
+
+    private int detailExtrasEntryId() {
+        if (castRow != null && castRow.getChildCount() > 0
+                && castRow.getChildAt(0).isFocusable()) return castRow.getChildAt(0).getId();
+        return doubanReviews == null ? View.NO_ID : doubanReviews.entryId();
+    }
+
+    private void wireDetailExtras(int above) {
+        int reviews = doubanReviews == null ? View.NO_ID : doubanReviews.entryId();
+        int firstCast = View.NO_ID;
+        if (castRow != null) {
+            for (int i = 0; i < castRow.getChildCount(); i++) {
+                View card = castRow.getChildAt(i);
+                if (!card.isFocusable()) continue;
+                if (firstCast == View.NO_ID) firstCast = card.getId();
+                card.setNextFocusLeftId(castRow.getChildAt(Math.max(0, i - 1)).getId());
+                card.setNextFocusRightId(castRow.getChildAt(Math.min(castRow.getChildCount() - 1, i + 1)).getId());
+                card.setNextFocusUpId(above == View.NO_ID ? card.getId() : above);
+                card.setNextFocusDownId(reviews == View.NO_ID ? card.getId() : reviews);
+            }
+        }
+        if (doubanReviews != null) doubanReviews.wireUp(firstCast == View.NO_ID ? above : firstCast);
     }
 
     private int resolveTier3ControlsEntryId() {
@@ -2819,9 +2864,13 @@ final class TvV17DetailScreen {
     }
 
     private void populateCast(List<ImmersivePoster.CastMember> members) {
+        View focusedCast = castRow.findFocus();
+        Object focusTag = focusedCast == null ? null : focusedCast.getTag();
+        CharSequence focusName = focusedCast == null ? null : focusedCast.getContentDescription();
         castRow.removeAllViews();
         if (members == null || members.isEmpty()) {
             castSection.setVisibility(View.GONE);
+            wireWorkbenchFocusLinks();
             return;
         }
         castSection.setVisibility(View.VISIBLE);
@@ -2831,6 +2880,12 @@ final class TvV17DetailScreen {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(host.dp(88), -2);
             if (i > 0) lp.leftMargin = host.dp(18);
             castRow.addView(card, lp);
+        }
+        wireWorkbenchFocusLinks();
+        if (focusName != null) {
+            View replacement = castRow.findViewWithTag(focusTag);
+            if (replacement != null && focusName.equals(replacement.getContentDescription())
+                    && replacement.isFocusable()) replacement.requestFocus();
         }
     }
 
@@ -2846,9 +2901,13 @@ final class TvV17DetailScreen {
         LinearLayout card = host.vertical();
         card.setTag("detail-cast:" + index);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setFocusable(false);
-        card.setFocusableInTouchMode(false);
-        card.setClickable(false);
+        boolean canOpen = !host.privateMode && member != null && !safeName.isEmpty();
+        card.setId(View.generateViewId());
+        card.setContentDescription(safeName);
+        card.setFocusable(canOpen);
+        card.setFocusableInTouchMode(canOpen);
+        card.setClickable(canOpen);
+        if (canOpen) card.setOnClickListener(v -> TvDoubanExtras.openPerson(host, member));
         card.setClipChildren(false);
         card.setClipToPadding(false);
         card.setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4));
@@ -2891,6 +2950,13 @@ final class TvV17DetailScreen {
         ring.setColor(0x00000000);
         ring.setStroke(Math.max(1, host.dp(1)), 0x36ffffff);
         ringWrap.setBackground(ring);
+        if (canOpen) card.setOnFocusChangeListener((v, focused) -> {
+            ring.setStroke(Math.max(1, host.dp(focused ? 2 : 1)),
+                    focused ? 0xffffffff : 0x36ffffff);
+            float scale = focused && !host.reduced ? 1.06f : 1f;
+            card.setScaleX(scale);
+            card.setScaleY(scale);
+        });
         ringWrap.addView(avatarFrame, new FrameLayout.LayoutParams(avatarPx, avatarPx));
         card.addView(
                 ringWrap,

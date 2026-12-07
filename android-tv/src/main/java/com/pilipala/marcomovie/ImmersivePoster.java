@@ -63,16 +63,25 @@ final class ImmersivePoster extends FrameLayout {
         final String role;
         final String avatarUrl;
         final boolean director;
+        final String doubanId;
 
         CastMember(String name, String role, String avatarUrl, boolean director) {
+            this(name, role, avatarUrl, director, "");
+        }
+
+        CastMember(String name, String role, String avatarUrl, boolean director, String doubanId) {
             this.name = name == null ? "" : name.trim();
             this.role = role == null ? "" : role.trim();
             this.avatarUrl = avatarUrl == null ? "" : avatarUrl.trim();
             this.director = director;
+            this.doubanId = doubanId != null && doubanId.matches("[0-9]{5,12}") ? doubanId : "";
         }
     }
 
     static final class SubjectDetails {
+        // Assigned by the verified subject resolver before publishing to its cache.
+        String doubanSubjectId = "";
+        String doubanSubjectKind = "";
         final String year;
         final String countries;
         final int episodesCount;
@@ -3867,6 +3876,8 @@ final class ImmersivePoster extends FrameLayout {
                                         || !parsed.intro.isEmpty()
                                         || !parsed.posterUrl.isEmpty()
                                         || parsed.doubanScore >= 2.0) {
+                                    parsed.doubanSubjectId = cand.id;
+                                    parsed.doubanSubjectKind = kind;
                                     resolvedDetails = parsed;
                                     break;
                                 }
@@ -4267,7 +4278,7 @@ final class ImmersivePoster extends FrameLayout {
             avatarUrl = "";
         }
         avatarUrl = normalizeCoverUrl(avatarUrl);
-        return new CastMember(name, role, avatarUrl, isDirector);
+        return new CastMember(name, role, avatarUrl, isDirector, p.optString("id", ""));
     }
 
     static java.util.List<CastMember> parseCastNamesFallback(String director, String actor) {

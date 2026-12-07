@@ -52,7 +52,7 @@ final class TvDoubanDiscovery {
     };
 
     private static final String[][] SORTS = {
-        {"近期热门", "U"}, {"标记最多", "T"}, {"最新上映", "R"}, {"评分最高", "S"}
+        {"近期热门", "U"}, {"综合推荐", "T"}, {"最新上映", "R"}, {"评分最高", "S"}
     };
 
     static final class Query {
@@ -60,11 +60,35 @@ final class TvDoubanDiscovery {
         boolean expanded;
         Future<?> request;
         String url() {
-            return "https://movie.douban.com/j/new_search_subjects?sort=" + SORTS[sort][1] + "&range="
-                    + encode(SCORES[score][1]) + "&tags=" + encode(TYPES[type][1])
-                    + "&start=" + (Math.max(0, page) * PAGE_SIZE)
-                    + "&genres=" + encode(GENRES[genre][1]) + "&countries=" + encode(AREAS[area][1])
-                    + "&year_range=" + encode(YEARS[year][1]);
+            // Mobile-web recommendation contract: category object + tags + server-side sort.
+            // Keep all selected conditions, and request a fixed-size page.
+            String form = type == 0 ? "" : type == 2 ? "综艺" : "电视剧";
+            String genreValue = GENRES[genre][1];
+            String specialGenre = type == 3 ? "动画" : type == 4 ? "纪录片" : "";
+            String region = AREAS[area][1];
+            JSONObject categories = new JSONObject();
+            List<String> tags = new ArrayList<>();
+            try {
+                categories.put("类型", specialGenre.isEmpty() ? genreValue : specialGenre);
+                categories.put("地区", region);
+                categories.put("形式", form);
+            } catch (Exception ignored) {
+            }
+            if (!specialGenre.isEmpty()) tags.add(specialGenre);
+            if (!genreValue.isEmpty() && !tags.contains(genreValue)) tags.add(genreValue);
+            if (!form.isEmpty() && genreValue.isEmpty() && specialGenre.isEmpty()) tags.add(form);
+            if (!region.isEmpty()) tags.add(region);
+            if (year != 0) tags.add(YEARS[year][0]);
+            StringBuilder joined = new StringBuilder();
+            for (String tag : tags) {
+                if (joined.length() > 0) joined.append(',');
+                joined.append(tag);
+            }
+            return "https://m.douban.com/rexxar/api/v2/" + (type == 0 ? "movie" : "tv")
+                    + "/recommend?refresh=0&start=" + (Math.max(0, page) * PAGE_SIZE)
+                    + "&count=" + PAGE_SIZE + "&selected_categories=" + encode(categories.toString())
+                    + "&uncollect=false&score_range=" + encode(SCORES[score][1])
+                    + "&tags=" + encode(joined.toString()) + "&sort=" + SORTS[sort][1];
         }
         String webSimpleUrl() {
             if (area != 0 || year != 0 || score != 0 || type > 1 || sort == 1) return "";
@@ -130,24 +154,44 @@ final class TvDoubanDiscovery {
             JSONObject root = new JSONObject(raw);
             JSONArray arr = root.optJSONArray("data");
             if (arr == null) arr = root.optJSONArray("subjects");
+            if (arr == null) arr = root.optJSONArray("items");
+            if (arr == null) arr = root.optJSONArray("works");
             if (arr == null) return new Result(out, false, 0);
             Map<String, Cms.Video> unique = new LinkedHashMap<>();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject obj = arr.optJSONObject(i);
                 if (obj == null) continue;
+                JSONObject nested = obj.optJSONObject("work");
+                if (nested == null) nested = obj.optJSONObject("subject");
+                if (nested == null) nested = obj.optJSONObject("target");
+                if (nested != null) obj = nested;
                 String id = obj.optString("id", "").trim(), title = obj.optString("title", "").trim();
                 if (!id.matches("[0-9]{5,12}") || title.isEmpty() || unique.containsKey(id)) continue;
                 Cms.Video video = new Cms.Video();
                 video.id = "curated:" + id;
                 video.doubanId = id;
                 video.title = title;
-                video.poster = TvCuratedHome.normalizeDoubanImageUrl(obj.optString("cover", ""), false);
-                double rating = obj.optDouble("rate", 0);
+                JSONObject pic = obj.optJSONObject("pic");
+                JSONObject cover = obj.optJSONObject("cover");
+                String image = pic == null ? "" : pic.optString("normal", pic.optString("large", ""));
+                if (image.isEmpty()) image = cover != null ? cover.optString("url", "")
+                        : obj.optString("cover", obj.optString("cover_url", ""));
+                video.poster = TvCuratedHome.normalizeDoubanImageUrl(image, false);
+                JSONObject score = obj.optJSONObject("rating");
+                double rating = score == null ? obj.optDouble("rate", 0) : score.optDouble("value", 0);
                 if (rating >= 0.5 && rating <= 10.0)
                     video.doubanScore = String.format(java.util.Locale.US, "%.1f", rating);
                 String year = obj.optString("year", "").trim();
+                if (!year.matches("[0-9]{4}")) {
+                    String subtitle = obj.optString("card_subtitle", "");
+                    if (subtitle.length() >= 4 && subtitle.substring(0, 4).matches("[0-9]{4}"))
+                        year = subtitle.substring(0, 4);
+                }
                 if (year.matches("[0-9]{4}")) video.year = year;
-                video.tag = movie ? "电影" : "剧集";
+                String kind = obj.optString("type", "");
+                if (kind.isEmpty()) kind = obj.optString("subject_type", "");
+                video.tag = "tv".equals(kind) ? "剧集" : "movie".equals(kind) ? "电影"
+                        : movie ? "电影" : "剧集";
                 unique.put(id, video);
             }
             out.addAll(unique.values());
