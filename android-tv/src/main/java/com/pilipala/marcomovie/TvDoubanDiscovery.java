@@ -151,11 +151,18 @@ final class TvDoubanDiscovery {
         List<Cms.Video> out = new ArrayList<>();
         if (raw == null) return new Result(out, false, 0);
         try {
-            JSONObject root = new JSONObject(raw);
-            JSONArray arr = root.optJSONArray("data");
-            if (arr == null) arr = root.optJSONArray("subjects");
-            if (arr == null) arr = root.optJSONArray("items");
-            if (arr == null) arr = root.optJSONArray("works");
+            String json = raw.trim();
+            JSONArray arr;
+            if (json.startsWith("[")) {
+                arr = new JSONArray(json);
+            } else {
+                JSONObject root = new JSONObject(json);
+                arr = root.optJSONArray("data");
+                if (arr == null) arr = root.optJSONArray("subjects");
+                if (arr == null) arr = root.optJSONArray("items");
+                if (arr == null) arr = root.optJSONArray("works");
+                if (arr == null) arr = root.optJSONArray("recommendations");
+            }
             if (arr == null) return new Result(out, false, 0);
             Map<String, Cms.Video> unique = new LinkedHashMap<>();
             for (int i = 0; i < arr.length(); i++) {

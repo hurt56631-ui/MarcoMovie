@@ -419,6 +419,7 @@ final class TvV17DetailScreen {
     private final LinearLayout castSection;
     private final LinearLayout castRow;
     private TvDoubanExtras.ReviewPanel doubanReviews;
+    private TvDoubanRelated.Panel doubanRelated;
 
     private int topBarSafeInsetPx;
     private View artisticTitleView;
@@ -1295,6 +1296,9 @@ final class TvV17DetailScreen {
             if (b - t != ob - ot) v.post(this::wireWorkbenchFocusLinks);
         });
         if (!a.privateMode) {
+            doubanRelated = new TvDoubanRelated.Panel(a, seasonHost, this::wireWorkbenchFocusLinks);
+            doubanRelated.setSubject(ImmersivePoster.extractDirectDoubanId(video),
+                    ImmersivePoster.likelySeries(video) ? "tv" : "movie");
             doubanReviews = new TvDoubanExtras.ReviewPanel(a, scroll, this::wireWorkbenchFocusLinks);
             content.addView(doubanReviews.view);
             doubanReviews.setSubject(ImmersivePoster.extractDirectDoubanId(video),
@@ -1332,6 +1336,9 @@ final class TvV17DetailScreen {
                 details -> {
                     if (details == null) return;
                     officialDetails = details;
+                    if (doubanRelated != null && !details.doubanSubjectId.isEmpty()) {
+                        doubanRelated.setSubject(details.doubanSubjectId, details.doubanSubjectKind);
+                    }
                     if (doubanReviews != null && !details.doubanSubjectId.isEmpty()) {
                         doubanReviews.setSubject(details.doubanSubjectId, details.doubanSubjectKind);
                     }
