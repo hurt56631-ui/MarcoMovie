@@ -79,6 +79,7 @@ final class TvDoubanExtras {
     private static void showPerson(MainActivity a, ImmersivePoster.CastMember member,
             String knownId, String sort, int page) {
         a.renderPage(member.name + " · 作品", "豆瓣影人");
+        long started = android.os.SystemClock.uptimeMillis();
         MainActivity.Screen screen = a.current;
         int ticket = a.generation;
         LinearLayout controls = a.row();
@@ -118,7 +119,7 @@ final class TvDoubanExtras {
                                     () -> openPersonPage(a, member, id, sort, page, false)));
                     TvFeaturedLists.renderFilms(a, results, loaded.items, vote, footer);
                     time.setNextFocusDownId(vote.getNextFocusDownId());
-                    if (a.getCurrentFocus() == null) a.restore(screen);
+                    TvFeaturedLists.restoreWhenReady(a, screen, results, started);
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
@@ -210,6 +211,8 @@ final class TvDoubanExtras {
 
     private static void showReviewPage(MainActivity a, String id, String kind, boolean longReview, int page) {
         a.renderPage(longReview ? "豆瓣影评" : "豆瓣短评", "公开评价 · 可能包含剧透");
+        if (a.scroll instanceof TvScrollView) ((TvScrollView) a.scroll).readingMode = true;
+        long started = android.os.SystemClock.uptimeMillis();
         MainActivity.Screen screen = a.current;
         int ticket = a.generation;
         TextView status = a.text("正在加载…", 14, MainActivity.MUTED);
@@ -251,8 +254,7 @@ final class TvDoubanExtras {
                     List<List<View>> rows = new ArrayList<>();
                     TvOrderedFocus.tree(rows, results);
                     TvOrderedFocus.wire(rows);
-                    View focused = a.getCurrentFocus();
-                    if (focused == null || !focused.isShown()) a.restore(screen);
+                    TvFeaturedLists.restoreWhenReady(a, screen, results, started);
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {

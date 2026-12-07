@@ -2709,6 +2709,7 @@ final class TvV17DetailScreen {
         View focusedCast = castRow.findFocus();
         Object focusTag = focusedCast == null ? null : focusedCast.getTag();
         CharSequence focusName = focusedCast == null ? null : focusedCast.getContentDescription();
+        int oldIndex = focusedCast == null ? -1 : castRow.indexOfChild(focusedCast);
         castRow.removeAllViews();
         if (members == null || members.isEmpty()) {
             castSection.setVisibility(View.GONE);
@@ -2726,8 +2727,19 @@ final class TvV17DetailScreen {
         wireWorkbenchFocusLinks();
         if (focusName != null) {
             View replacement = castRow.findViewWithTag(focusTag);
-            if (replacement != null && focusName.equals(replacement.getContentDescription())
-                    && replacement.isFocusable()) replacement.requestFocus();
+            if (replacement == null || !focusName.equals(replacement.getContentDescription())) {
+                replacement = null;
+                for (int i = 0; i < castRow.getChildCount(); i++) {
+                    View candidate = castRow.getChildAt(i);
+                    if (focusName.equals(candidate.getContentDescription())) {
+                        replacement = candidate;
+                        break;
+                    }
+                }
+            }
+            if (!TvOrderedFocus.eligible(replacement) && castRow.getChildCount() > 0)
+                replacement = castRow.getChildAt(Math.max(0, Math.min(oldIndex, castRow.getChildCount() - 1)));
+            if (TvOrderedFocus.eligible(replacement)) replacement.requestFocus();
         }
     }
 
@@ -2741,7 +2753,8 @@ final class TvV17DetailScreen {
         final String safeAvatar =
                 member == null || member.avatarUrl == null ? "" : member.avatarUrl;
         LinearLayout card = host.vertical();
-        card.setTag("detail-cast:" + index);
+        // Stable across fallback/official-credit reordering; no positional identity.
+        card.setTag("detail-cast:" + (member != null && member.director ? "d:" : "a:") + safeName);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         boolean canOpen = !host.privateMode && member != null && !safeName.isEmpty();
         card.setId(View.generateViewId());

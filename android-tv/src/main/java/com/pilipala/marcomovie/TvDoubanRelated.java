@@ -79,8 +79,10 @@ final class TvDoubanRelated {
             JSONArray array = root.optJSONArray("related_seasons");
             if (array == null || array.length() == 0) array = root.optJSONArray("seasons");
             if (array != null) return TvDoubanDiscovery.parse(array.toString(), movie);
+            if (validId(root.optString("id", "")))
+                return new TvDoubanDiscovery.Result(new ArrayList<>(), true, 0);
         } catch (Exception ignored) {}
-        return new TvDoubanDiscovery.Result(new ArrayList<>(), true, 0);
+        return new TvDoubanDiscovery.Result(new ArrayList<>(), false, 0);
     }
 
     private static final class PageData {
@@ -188,6 +190,7 @@ final class TvDoubanRelated {
     private static void show(MainActivity a, String id, String kind, boolean isSeries,
             CollectionRef collection, int page) {
         a.renderPage(isSeries ? "系列影片" : "类似影片", "豆瓣 · 点击影片查看详情");
+        long started = android.os.SystemClock.uptimeMillis();
         MainActivity.Screen screen = a.current;
         int ticket = a.generation;
         TextView status = a.text("正在获取相关影片…", 14, MainActivity.MUTED);
@@ -215,8 +218,7 @@ final class TvDoubanRelated {
                             a.button("重试", "primary",
                                     () -> open(a, id, kind, isSeries, data.collection, page, false)));
                     TvFeaturedLists.renderFilms(a, results, data.items, null, footer);
-                    View focused = a.getCurrentFocus();
-                    if (focused == null || !focused.isShown()) a.restore(screen);
+                    TvFeaturedLists.restoreWhenReady(a, screen, results, started);
                 });
             });
             results.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {

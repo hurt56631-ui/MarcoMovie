@@ -322,6 +322,7 @@ final class TvFeaturedLists {
 
     private static void showCollection(MainActivity a, TvUserListData.ListInfo list, int page) {
         a.renderPage(list.title, "豆瓣用户片单");
+        long started = android.os.SystemClock.uptimeMillis();
         MainActivity.Screen screen = a.current;
         int ticket = a.generation;
         TextView status = a.text("正在加载影片…", 14, MainActivity.MUTED);
@@ -338,9 +339,21 @@ final class TvFeaturedLists {
                 if (items.size() >= 25) addControl(a, pages, a.button("下一页", "list-next", () -> openCollection(a, list, page + 1, false)));
                 if (items.isEmpty()) addControl(a, pages, a.button("重试", "primary", a::refresh));
                 renderFilms(a, results, items, null, pages);
-                a.restore(screen);
+                restoreWhenReady(a, screen, results, started);
             });
         });
+    }
+
+    // An asynchronous grid may restore a saved film after returning from its detail.
+    // Never reset focus if the viewer has pressed a key since the page began loading.
+    static void restoreWhenReady(MainActivity a, MainActivity.Screen screen, View results, long started) {
+        if (!a.isTvDevice() || a.current != screen || !results.isAttachedToWindow()) return;
+        View focused = a.getCurrentFocus();
+        if (focused == null || !focused.isShown()
+                || (focused == a.autoFocus && a.lastUserInteractionUptimeMs <= started
+                    && screen.focus != null && results.findViewWithTag(screen.focus) != null)) {
+            a.restore(screen);
+        }
     }
 
     static boolean active(MainActivity a, MainActivity.Screen screen, int ticket, View target) {
@@ -404,6 +417,7 @@ final class TvFeaturedLists {
                 LinearLayout row = rows.get(index / cols);
                 View card = createCard(item, index);
                 cards.add(card);
+                if (index == 0 && above == null) a.tvInitialFocus = card;
                 row.removeViewAt(col);
                 row.addView(card, col, cell());
                 added.add(item);
@@ -421,7 +435,8 @@ final class TvFeaturedLists {
         private View createCard(Cms.Video item, int index) {
             LinearLayout card = a.vertical();
             card.setId(View.generateViewId());
-            card.setTag(cards.isEmpty() && above == null ? "primary" : "user-video:" + item.doubanId);
+            card.setTag("user-video:" + (item.doubanId == null || item.doubanId.isEmpty()
+                    ? item.id : item.doubanId));
             card.setFocusable(true);
             card.setFocusableInTouchMode(true);
             card.setClickable(true);
@@ -481,7 +496,8 @@ final class TvFeaturedLists {
             View b = controls.getChildAt(i);
             b.setNextFocusLeftId(controls.getChildAt(Math.max(0, i - 1)).getId());
             b.setNextFocusRightId(controls.getChildAt(Math.min(controls.getChildCount() - 1, i + 1)).getId());
-            if (down != null && down.getId() != View.NO_ID) b.setNextFocusDownId(down.getId());
+            b.setNextFocusDownId(down != null && down.getId() != View.NO_ID
+                    ? down.getId() : b.getId());
             if (dock && a.homeDock != null) {
                 if (i == 0 && a.homeDock.tvLeft) a.homeDock.leftEdge(b, false);
                 if (a.homeDock.tvTopLabeled) b.setNextFocusUpId(a.homeDock.items[a.homeDock.selectedIndex].getId());
@@ -501,7 +517,7 @@ final class TvFeaturedLists {
             v.setNextFocusLeftId(cards.get(col == 0 ? i : i - 1).getId());
             v.setNextFocusRightId(cards.get(i == end ? i : i + 1).getId());
             if (i >= cols) v.setNextFocusUpId(cards.get(i - cols).getId());
-            else if (above != null) v.setNextFocusUpId(above.getId());
+            else v.setNextFocusUpId(above != null ? above.getId() : v.getId());
             int nextRow = i - col + cols;
             if (nextRow < cards.size()) {
                 // Even from a rightmost column, visit the partial last row before pagination.
@@ -522,7 +538,7 @@ final class TvFeaturedLists {
             if (!cards.isEmpty()) {
                 int lastRow = ((cards.size() - 1) / cols) * cols;
                 item.setNextFocusUpId(cards.get(Math.min(lastRow + i, cards.size() - 1)).getId());
-            } else if (above != null) item.setNextFocusUpId(above.getId());
+            } else item.setNextFocusUpId(above != null ? above.getId() : item.getId());
         }
     }
 }

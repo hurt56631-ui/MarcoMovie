@@ -307,7 +307,11 @@ final class TvDoubanDiscovery {
                 (query.expanded ? "收起筛选" : "筛选") + (selectedCount == 0 ? "" : " · " + selectedCount),
                 "db-filter-toggle", () -> {
                     query.expanded = !query.expanded;
-                    reload(a, screen, query, page, "db-filter-toggle");
+                    // Opening the filter panel does not discard loaded results.
+                    screen.focus = "db-filter-toggle";
+                    screen.scroll = a.scroll.getScrollY();
+                    screen.render.run();
+                    a.restore(screen);
                 }));
         a.body.addView(header);
         rows.add(header);
@@ -433,8 +437,11 @@ final class TvDoubanDiscovery {
 
         private void refresh() {
             boolean finished = query.end;
-            if (finished && next.hasFocus() && !grid.cards.isEmpty())
-                grid.cards.get(grid.cards.size() - 1).requestFocus();
+            if (finished && next.hasFocus()) {
+                View fallback = !grid.cards.isEmpty() ? grid.cards.get(grid.cards.size() - 1)
+                        : previous.isShown() ? previous : last.getChildAt(0);
+                fallback.requestFocus();
+            }
             next.setVisibility(finished ? View.GONE : View.VISIBLE);
             next.setText(loading ? "正在加载…" : failed ? "重试"
                     : query.loadedPages >= MAX_AUTO_PAGES ? "下一组" : "加载更多");
@@ -475,18 +482,12 @@ final class TvDoubanDiscovery {
                     query.loadedPages++;
                     // Stop repeated pages, short pages and empty pages.
                     query.end = result.received < PAGE_SIZE || added.isEmpty();
-                    refresh();
                     if (atFooter && grid.cards.size() > oldCount) {
-                        // The user reached the boundary before the reply; enter the new row, not its end.
+                        // Transfer once, to the first new card before hiding a terminal footer.
                         grid.cards.get(oldCount).requestFocus();
-                    } else {
-                        View focused = a.getCurrentFocus();
-                        if (focused == null || !focused.isShown()
-                                || (query.loadedPages == 1 && focused == a.autoFocus
-                                    && a.lastUserInteractionUptimeMs <= startedAt
-                                    && screen.focus != null
-                                    && results.findViewWithTag(screen.focus) != null)) a.restore(screen);
                     }
+                    refresh();
+                    TvFeaturedLists.restoreWhenReady(a, screen, results, startedAt);
                 });
             });
             query.request = job;

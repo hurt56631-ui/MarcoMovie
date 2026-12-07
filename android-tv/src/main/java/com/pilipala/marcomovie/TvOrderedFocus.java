@@ -15,6 +15,9 @@ final class TvOrderedFocus {
         if (view == null || !view.isFocusable() || !view.isEnabled()) return false;
         for (View node = view; node != null; ) {
             if (node.getVisibility() != View.VISIBLE) return false;
+            if (node != view && node instanceof ViewGroup
+                    && ((ViewGroup) node).getDescendantFocusability()
+                            == ViewGroup.FOCUS_BLOCK_DESCENDANTS) return false;
             node = node.getParent() instanceof View ? (View) node.getParent() : null;
         }
         return true;
