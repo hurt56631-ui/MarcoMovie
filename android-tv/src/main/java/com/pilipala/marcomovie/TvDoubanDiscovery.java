@@ -1,5 +1,6 @@
 package com.pilipala.marcomovie;
 
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -49,6 +51,7 @@ final class TvDoubanDiscovery {
 
     static final class Query {
         int type, genre, area, year, score, page;
+        Future<?> request;
         String url() {
             return "https://movie.douban.com/j/new_search_subjects?sort=U&range="
                     + encode(SCORES[score][1]) + "&tags=" + encode(TYPES[type][1])
@@ -134,9 +137,9 @@ final class TvDoubanDiscovery {
         if (cached != null && android.os.SystemClock.elapsedRealtime() - cached.time < CACHE_TTL)
             return cached;
         Result result = parse(TvCuratedHome.httpGet(url, "https://movie.douban.com/explore"), movie);
-        if (!result.available && !fallback.isEmpty())
+        if (!result.available && !fallback.isEmpty() && !Thread.currentThread().isInterrupted())
             result = parse(TvCuratedHome.httpGet(fallback, "https://movie.douban.com/explore"), movie);
-        if (result.available) CACHE.put(url, result);
+        if (result.available && !Thread.currentThread().isInterrupted()) CACHE.put(url, result);
         return !result.available && cached != null ? cached : result;
     }
 
@@ -170,6 +173,7 @@ final class TvDoubanDiscovery {
         final int page = query.page;
         final boolean movie = query.type == 0;
         final String url = query.url(), fallback = query.webSimpleUrl();
+        if (query.request != null) query.request.cancel(true);
 
         LinearLayout first = a.row(), second = a.row();
         select(a, first, "primary", "影视类型", TYPES, query.type, i -> {
@@ -204,8 +208,10 @@ final class TvDoubanDiscovery {
         a.body.addView(status);
         LinearLayout results = a.vertical();
         a.body.addView(results);
-        IO.execute(() -> {
+        query.request = IO.submit(() -> {
+            if (Thread.currentThread().isInterrupted()) return;
             Result result = load(url, fallback, movie);
+            if (Thread.currentThread().isInterrupted()) return;
             a.ui.post(() -> {
                 if (!TvFeaturedLists.active(a, screen, ticket, results)) return;
                 status.setText(!result.available ? "豆瓣暂时不可访问，请重试。"
