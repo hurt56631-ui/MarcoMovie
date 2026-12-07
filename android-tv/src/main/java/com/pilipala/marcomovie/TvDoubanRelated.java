@@ -154,30 +154,164 @@ final class TvDoubanRelated {
     }
 
     static final class Panel {
-        private String id = "", kind = "movie";
+        private final MainActivity a;
         private final LinearLayout host;
+        private final android.widget.ScrollView viewport;
         private final Runnable rewire;
-        Panel(MainActivity a, LinearLayout host, Runnable rewire) {
+        private final LinearLayout seriesHost, similarHost;
+        private String id = "", kind = "movie";
+        private int revision;
+        private boolean started, finished;
+        private Future<?> job;
+        private android.view.ViewTreeObserver observer;
+        private final android.view.ViewTreeObserver.OnScrollChangedListener scrollListener = this::maybeLoad;
+        private final android.view.ViewTreeObserver.OnGlobalLayoutListener layoutListener = this::maybeLoad;
+
+        Panel(MainActivity a, LinearLayout host, android.widget.ScrollView viewport, Runnable rewire) {
+            this.a = a;
             this.host = host;
+            this.viewport = viewport;
             this.rewire = rewire;
             host.setVisibility(View.GONE);
-            host.addView(a.text("相关影片", 18, MainActivity.WHITE));
-            LinearLayout row = a.row();
-            Button series = a.button("系列影片", "detail-related-series",
-                    () -> open(a, id, kind, true, null, 0, true));
-            Button similar = a.button("类似影片", "detail-related-similar",
-                    () -> open(a, id, kind, false, null, 0, true));
-            TvFeaturedLists.addControl(a, row, series);
-            TvFeaturedLists.addControl(a, row, similar);
-            host.addView(row);
+            seriesHost = a.vertical();
+            similarHost = a.vertical();
+            host.addView(seriesHost);
+            host.addView(similarHost);
+            host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) {
+                    observer = viewport.getViewTreeObserver();
+                    if (observer.isAlive()) {
+                        observer.addOnScrollChangedListener(scrollListener);
+                        observer.addOnGlobalLayoutListener(layoutListener);
+                    }
+                    host.post(Panel.this::maybeLoad);
+                }
+                @Override public void onViewDetachedFromWindow(View v) {
+                    if (observer != null && observer.isAlive()) {
+                        observer.removeOnScrollChangedListener(scrollListener);
+                        observer.removeOnGlobalLayoutListener(layoutListener);
+                    }
+                    observer = null;
+                    if (job != null) job.cancel(true);
+                    IO.purge();
+                    if (!finished) { started = false; revision++; }
+                }
+            });
         }
 
         void setSubject(String id, String kind) {
-            if (!validId(id)) return;
+            if (!validId(id) || a.privateMode) return;
+            String safeKind = "tv".equals(kind) ? "tv" : "movie";
+            if (id.equals(this.id) && safeKind.equals(this.kind)) return;
+            if (job != null) job.cancel(true);
+            revision++;
+            started = false;
+            finished = false;
             this.id = id;
-            this.kind = "tv".equals(kind) ? "tv" : "movie";
+            this.kind = safeKind;
+            seriesHost.removeAllViews();
+            similarHost.removeAllViews();
+            seriesHost.setVisibility(View.VISIBLE);
+            similarHost.setVisibility(View.VISIBLE);
+            seriesHost.addView(a.text("相关影片", 18, MainActivity.WHITE));
+            seriesHost.addView(a.text("正在等待加载…", 13, MainActivity.MUTED));
             host.setVisibility(View.VISIBLE);
-            host.post(() -> { if (host.isAttachedToWindow()) rewire.run(); });
+            host.post(this::maybeLoad);
+        }
+
+        private void maybeLoad() {
+            if (started || finished || a.privateMode || !validId(id) || !host.isAttachedToWindow()) return;
+            android.graphics.Rect area = new android.graphics.Rect(), window = new android.graphics.Rect();
+            if (!host.getGlobalVisibleRect(area) || !viewport.getGlobalVisibleRect(window)
+                    || !android.graphics.Rect.intersects(area, window)) return;
+            started = true;
+            final int token = revision, ticket = a.generation;
+            final String subject = id, type = kind;
+            try {
+                job = IO.submit(() -> {
+                    PageData collection = series(subject, type, null, 0);
+                    if (Thread.currentThread().isInterrupted()) return;
+                    a.ui.post(() -> {
+                        if (valid(token, ticket)) render(seriesHost, "系列影片", collection, subject, true);
+                    });
+                    PageData recommendations = similar(subject, type, 0);
+                    if (Thread.currentThread().isInterrupted()) return;
+                    a.ui.post(() -> {
+                        if (!valid(token, ticket)) return;
+                        render(similarHost, "类似影片", recommendations, subject, false);
+                        finished = true;
+                        job = null;
+                        if (seriesHost.getVisibility() == View.GONE && similarHost.getVisibility() == View.GONE)
+                            host.setVisibility(View.GONE);
+                        rewire.run();
+                    });
+                });
+            } catch (RejectedExecutionException busy) {
+                started = false;
+                host.postDelayed(this::maybeLoad, 1000L);
+            }
+        }
+
+        private boolean valid(int token, int ticket) {
+            return token == revision && ticket == a.generation && !a.privateMode && host.isAttachedToWindow();
+        }
+
+        private void render(LinearLayout section, String title, PageData data, String subject, boolean isSeries) {
+            section.removeAllViews();
+            List<Cms.Video> items = new ArrayList<>();
+            for (Cms.Video video : data.items) {
+                if (!subject.equals(video.doubanId)) items.add(video);
+                if (items.size() >= 12) break;
+            }
+            if (items.isEmpty()) {
+                section.setVisibility(View.GONE);
+                rewire.run();
+                return;
+            }
+            section.setVisibility(View.VISIBLE);
+            section.addView(a.text(title, 18, MainActivity.WHITE));
+            a.gap(section, 8);
+            android.widget.HorizontalScrollView rail = new android.widget.HorizontalScrollView(a);
+            rail.setFocusable(false);
+            rail.setHorizontalScrollBarEnabled(false);
+            rail.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout row = a.row();
+            row.setClipChildren(false);
+            rail.addView(row, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+            final int w = a.dp(98), h = a.dp(147);
+            for (Cms.Video video : items) {
+                LinearLayout card = a.vertical();
+                card.setId(View.generateViewId());
+                card.setTag("detail-related-poster:" + (isSeries ? "series:" : "similar:") + video.doubanId);
+                card.setFocusable(true);
+                card.setFocusableInTouchMode(true);
+                card.setClickable(true);
+                card.setContentDescription(video.title);
+                android.widget.FrameLayout art = new android.widget.FrameLayout(a);
+                android.widget.ImageView image = new android.widget.ImageView(a);
+                TvV17PosterCard.artwork(a, image);
+                art.addView(image, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                TvV17PosterCard.attachDoubanBadge(a, art, video);
+                card.addView(art, new LinearLayout.LayoutParams(-1, h));
+                TextView name = a.text(video.title, 13, MainActivity.WHITE);
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                card.addView(name);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, -2);
+                lp.rightMargin = a.dp(12);
+                row.addView(card, lp);
+                TvV17PosterCard.focus(a, card, name, false);
+                card.setOnFocusChangeListener((v, focused) -> {
+                    TvV17PosterCard.focus(a, card, name, focused);
+                    if (focused) rail.smoothScrollTo(Math.max(0, card.getLeft() - a.dp(12)), 0);
+                });
+                card.setOnClickListener(v -> TvEpisodeFirstPaint.fromClick(() -> TvDetailHost.openCurated(a, video)));
+                if (video.poster != null && !video.poster.isEmpty()) a.poster(video.poster, image);
+            }
+            // The cards form one true horizontal focus row, not one vertical row per poster.
+            section.addView(rail);
+            a.gap(section, 20);
+            rewire.run();
         }
     }
 

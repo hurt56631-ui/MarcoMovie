@@ -297,7 +297,29 @@ final class TvScrollView extends ScrollView {
             }
             return;
         }
+        if (a.isTvDevice() && orderedPoster(focused) && !readingMode) {
+            // All cards in the same row share a single scroll target. A vertical step
+            // translates by the actual row pitch instead of jumping within a reveal band.
+            moveTo(computePosterRowTarget(getHeight(), tempRect.top, tempRect.bottom,
+                    a.dp(12), limit()));
+            return;
+        }
         reveal(tempRect);
+    }
+
+    private static boolean orderedPoster(View view) {
+        String tag = String.valueOf(view.getTag());
+        return tag.startsWith("home-video:") || tag.startsWith("home-curated-")
+                && !tag.equals("home-curated-hero-play")
+                || tag.startsWith("home-user-list:") || tag.startsWith("home-douban-suggestion:")
+                || tag.startsWith("user-video:") || tag.startsWith("detail-related-poster:");
+    }
+
+    static int computePosterRowTarget(int viewportHeight, int top, int bottom,
+            int margin, int maxScroll) {
+        int height = Math.max(0, bottom - top);
+        int anchor = Math.max(margin, (viewportHeight - height) / 3);
+        return Math.max(0, Math.min(Math.max(0, maxScroll), top - anchor));
     }
 
     /**
@@ -396,7 +418,12 @@ final class TvScrollView extends ScrollView {
     @Override
     public boolean requestChildRectangleOnScreen(View child, Rect rectangle, boolean immediate) {
         if (focusing) return false;
-        if (revealEpisodeCard(findFocus())) return true;
+        View focused = findFocus();
+        if (focused != null && a.isTvDevice() && orderedPoster(focused) && !readingMode) {
+            reveal(focused);
+            return true;
+        }
+        if (revealEpisodeCard(focused)) return true;
         Rect area = new Rect(rectangle);
         offsetDescendantRectToMyCoords(child, area);
         int old = goal;

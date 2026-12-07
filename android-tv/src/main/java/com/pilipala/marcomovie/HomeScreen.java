@@ -72,6 +72,8 @@ final class HomeScreen {
         a.scroll.setClipToPadding(true);
         a.scroll.addOnLayoutChangeListener(fixedHeroClip);
         a.scroll.setClipBounds(new Rect(0, 0, a.scroll.getWidth(), a.scroll.getHeight()));
+        // Keep the pinned information in front of the backdrop even when the stage is remounted.
+        hero.setElevation(a.dp(1));
     }
     HeroAmbientPlaceholderView heroAmbientPlaceholder;
     HeroCoverImageView heroArt;
@@ -2587,7 +2589,9 @@ final class HomeScreen {
             }
         }
         if (heroDescTv != null) {
-            heroDescTv.setText(formatCuratedHeroSummary(item));
+            String summary = formatCuratedHeroSummary(item);
+            heroDescTv.setText(summary);
+            heroDescTv.setVisibility(summary.isEmpty() ? View.GONE : View.VISIBLE);
         }
         if (!isPreview) {
             if (heroSyncLeftEdge != null) heroSyncLeftEdge.run();
@@ -2910,6 +2914,11 @@ final class HomeScreen {
         swipeHint.setVisibility(View.GONE);
 
         info.addView(actionRow, new LinearLayout.LayoutParams(-2, -2));
+        if (fixedHero()) {
+            // The poster rails are the interactive surface; the pinned hero is information only.
+            actionRow.setVisibility(View.GONE);
+            playBtn.setFocusable(false);
+        }
         hero.addView(info, new FrameLayout.LayoutParams(-1, -1));
 
         final Runnable syncHeroLeftEdge =
@@ -3027,7 +3036,7 @@ final class HomeScreen {
                             return true;
                     }
                 });
-        curatedHeroBtn = playBtn;
+        curatedHeroBtn = fixedHero() ? null : playBtn;
         bindHero.run();
         return hero;
     }
@@ -3084,7 +3093,7 @@ final class HomeScreen {
 
     /** Formats Hero subtitle without repeating year/country/genre from Douban card_subtitle. */
     static String formatCuratedHeroSummary(Cms.Video item) {
-        if (item == null) return "点击即可从你已添加的片源自动匹配高清线路播放";
+        if (item == null) return "";
         String d = item.description == null ? "" : item.description.trim();
         if (!d.isEmpty() && !TvCuratedHome.looksLikeMetadataSubtitle(d)) {
             return d;
@@ -3093,7 +3102,7 @@ final class HomeScreen {
         if (!actor.isEmpty()) {
             return "主演：" + actor;
         }
-        return "点击即可从你已添加的片源自动匹配高清线路播放";
+        return "";
     }
 
     /**
@@ -3194,9 +3203,7 @@ final class HomeScreen {
         h.setTypeface(null, Typeface.BOLD);
         single(h);
         header.addView(h);
-        TextView sub = a.text("  ·  点击查看详情与片源", 12f, 0x99ebebf5);
-        single(sub);
-        header.addView(sub);
+        // The poster itself opens the details; omit repetitive instructions.
         parent.addView(header, new LinearLayout.LayoutParams(-1, -2));
         a.gap(parent, 10);
 
@@ -3820,8 +3827,8 @@ final class HomeScreen {
     void styleFilterToggle(boolean focused) {
         if (filterToggle == null) return;
         boolean hasActive = state != null && !state.selectedFilters.isEmpty();
-        int idleFill = hasActive ? 0xaa2563eb : 0x66344352;
-        int focusFill = hasActive ? 0xff3b82f6 : 0xff344452;
+        int idleFill = hasActive ? 0x667aa6de : 0x38ffffff;
+        int focusFill = hasActive ? 0x997aa6de : 0x66ffffff;
         FocusMotion.style(
                 a,
                 filterToggle,
@@ -4917,19 +4924,19 @@ final class HomeScreen {
         b.setOnClickListener(v -> action.run());
         if (a.isTvDevice()) {
             FocusMotion.style(
-                    a, b, false, 0x24ffffff, 0xfff5f5f7, radius, 0xffe8eef7, 0xff111318, false, 1f);
+                    a, b, false, 0x38ffffff, 0x70ffffff, radius, 0xffe8eef7, 0xffffffff, true, 1f);
             b.setOnFocusChangeListener(
                     (v, f) ->
                             FocusMotion.style(
                                     a,
                                     b,
                                     f,
-                                    0x24ffffff,
-                                    0xfff5f5f7,
+                                    0x38ffffff,
+                                    0x70ffffff,
                                     radius,
                                     0xffe8eef7,
-                                    0xff111318,
-                                    false,
+                                    0xffffffff,
+                                    true,
                                     1f));
         } else {
             b.setBackground(a.bg(0xff24242b, radius));
@@ -5627,8 +5634,8 @@ final class HomeScreen {
                 a,
                 source,
                 focused,
-                0x66344352,
-                0xff344452,
+                0x38ffffff,
+                0x66ffffff,
                 // Fully rounded capsule matching the 34dp pill height.
                 17,
                 0xffd7e2ed,

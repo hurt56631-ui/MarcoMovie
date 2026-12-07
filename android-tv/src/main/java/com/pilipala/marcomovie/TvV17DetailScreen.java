@@ -765,7 +765,7 @@ final class TvV17DetailScreen {
         play =
                 DetailScreen.heroPlayButton(
                         a,
-                        playLabel,
+                        "▶",
                         "detail-play",
                         () -> {
                             if (heroRetriesSource) retryPendingSource();
@@ -775,10 +775,12 @@ final class TvV17DetailScreen {
         play.setEnabled(playEnabled);
         play.setSingleLine(true);
         play.setEllipsize(TextUtils.TruncateAt.END);
-        play.setMinWidth(a.dp(146));
-        play.setMinimumWidth(a.dp(146));
-        play.setMaxWidth(a.dp(226));
-        play.setPadding(a.dp(22), 0, a.dp(22), 0);
+        play.setContentDescription(playLabel == null || playLabel.isEmpty() ? "播放" : playLabel);
+        play.setMinWidth(a.dp(60));
+        play.setMinimumWidth(a.dp(60));
+        play.setMaxWidth(a.dp(60));
+        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
+        play.setPadding(0, 0, 0, 0);
         DetailScreen.styleHeroPlayButton(a, play, false);
         play.setOnFocusChangeListener(
                 (v, focused) -> {
@@ -790,9 +792,9 @@ final class TvV17DetailScreen {
                     }
                     DetailScreen.styleHeroPlayButton(a, play, focused);
                 });
-        buttonsRow.addView(play, new LinearLayout.LayoutParams(-2, a.dp(46)));
+        buttonsRow.addView(play, new LinearLayout.LayoutParams(a.dp(60), a.dp(46)));
 
-        favorite = a.button("♡ 收藏", "detail-favorite", actions::favorite);
+        favorite = a.button("♡", "detail-favorite", actions::favorite);
         favorite.setId(View.generateViewId());
         favorite.setSingleLine(true);
         favorite.setEllipsize(TextUtils.TruncateAt.END);
@@ -800,7 +802,7 @@ final class TvV17DetailScreen {
         favorite.setMinimumWidth(0);
         favorite.setMinHeight(a.dp(46));
         favorite.setMinimumHeight(a.dp(46));
-        favorite.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        favorite.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
         favorite.setOnFocusChangeListener(
                 (v, focused) -> {
                     if (focused) {
@@ -819,7 +821,7 @@ final class TvV17DetailScreen {
         allSourceSearchBtn =
                 DetailScreen.glassNavButton(
                         a,
-                        "🔍 全源搜索",
+                        "⌕",
                         "detail-all-source-search",
                         false,
                         () -> {
@@ -835,7 +837,8 @@ final class TvV17DetailScreen {
         allSourceSearchBtn.setId(View.generateViewId());
         allSourceSearchBtn.setSingleLine(true);
         allSourceSearchBtn.setEllipsize(TextUtils.TruncateAt.END);
-        allSourceSearchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        allSourceSearchBtn.setContentDescription("全源搜索");
+        allSourceSearchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
         allSourceSearchBtn.setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10));
         DetailScreen.styleGlassButton(a, allSourceSearchBtn, false, false);
         allSourceSearchBtn.setOnFocusChangeListener(
@@ -855,7 +858,7 @@ final class TvV17DetailScreen {
         scrapeBtn =
                 DetailScreen.glassNavButton(
                         a,
-                        "⚙ 片头片尾 / 刮削",
+                        "⚙",
                         "detail-scrape-trigger",
                         false,
                         () -> {
@@ -865,7 +868,8 @@ final class TvV17DetailScreen {
         scrapeBtn.setVisibility(View.GONE);
         scrapeBtn.setSingleLine(true);
         scrapeBtn.setEllipsize(TextUtils.TruncateAt.END);
-        scrapeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        scrapeBtn.setContentDescription("片头片尾 / 刮削");
+        scrapeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
         scrapeBtn.setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10));
         DetailScreen.styleGlassButton(a, scrapeBtn, false, false);
         scrapeBtn.setOnFocusChangeListener(
@@ -885,7 +889,7 @@ final class TvV17DetailScreen {
         seasonsBtn =
                 DetailScreen.glassNavButton(
                         a,
-                        "☰ 选季",
+                        "▤",
                         "detail-seasons-trigger",
                         false,
                         () -> {
@@ -895,7 +899,8 @@ final class TvV17DetailScreen {
         seasonsBtn.setVisibility(View.GONE);
         seasonsBtn.setSingleLine(true);
         seasonsBtn.setEllipsize(TextUtils.TruncateAt.END);
-        seasonsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        seasonsBtn.setContentDescription("选季");
+        seasonsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
         seasonsBtn.setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10));
         DetailScreen.styleGlassButton(a, seasonsBtn, false, false);
         seasonsBtn.setOnFocusChangeListener(
@@ -1296,7 +1301,7 @@ final class TvV17DetailScreen {
             if (b - t != ob - ot) v.post(this::wireWorkbenchFocusLinks);
         });
         if (!a.privateMode) {
-            doubanRelated = new TvDoubanRelated.Panel(a, seasonHost, this::wireWorkbenchFocusLinks);
+            doubanRelated = new TvDoubanRelated.Panel(a, seasonHost, scroll, this::wireWorkbenchFocusLinks);
             doubanRelated.setSubject(ImmersivePoster.extractDirectDoubanId(video),
                     ImmersivePoster.likelySeries(video) ? "tv" : "movie");
             doubanReviews = new TvDoubanExtras.ReviewPanel(a, scroll, this::wireWorkbenchFocusLinks);
@@ -2320,7 +2325,8 @@ final class TvV17DetailScreen {
         if (action == SourceHero.PLAY) return;
         heroRetriesSource = action == SourceHero.RETRY;
         play.setEnabled(heroRetriesSource);
-        play.setText(action.label);
+        play.setText(heroRetriesSource ? "↻" : "▶");
+        play.setContentDescription(action.label);
         DetailScreen.styleHeroPlayButton(host, play, play.hasFocus());
         wireWorkbenchFocusLinks();
     }
@@ -2336,7 +2342,8 @@ final class TvV17DetailScreen {
         if (action == null || label == null || label.trim().isEmpty()) {
             seasonsBtn.setVisibility(View.GONE);
         } else {
-            seasonsBtn.setText(label.trim());
+            seasonsBtn.setContentDescription(label.trim());
+            seasonsBtn.setText("▤");
             seasonsBtn.setVisibility(View.VISIBLE);
         }
         wireWorkbenchFocusLinks();
@@ -2401,7 +2408,8 @@ final class TvV17DetailScreen {
         boolean playable = Cms.hasPlayableLines(this.video);
         heroRetriesSource = false;
         play.setEnabled(playable);
-        play.setText(playLabel != null && !playLabel.isEmpty() ? playLabel : "► 开始播放");
+        play.setText("▶");
+        play.setContentDescription(playLabel != null && !playLabel.isEmpty() ? playLabel : "开始播放");
         DetailScreen.styleHeroPlayButton(host, play, play.hasFocus());
         episodesBtn.setEnabled(playable);
         episodesBtn.setVisibility(View.GONE);
@@ -2872,7 +2880,8 @@ final class TvV17DetailScreen {
     }
 
     void setFavorite(boolean selected) {
-        favorite.setText(selected ? "♥ 已收藏" : "♡ 收藏");
+        favorite.setText(selected ? "♥" : "♡");
+        favorite.setContentDescription(selected ? "取消收藏" : "收藏");
         favorite.setSelected(selected);
         favorite.setContentDescription(selected ? "已收藏，点击取消收藏" : "收藏");
         styleHeartFavorite(favorite.hasFocus(), selected);

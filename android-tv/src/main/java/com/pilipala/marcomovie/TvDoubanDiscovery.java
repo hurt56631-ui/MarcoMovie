@@ -264,6 +264,7 @@ final class TvDoubanDiscovery {
             Button button = a.button((i == selected ? "✓ " : "") + choices[i][0],
                     key + ":" + i, () -> { if (value != selected) apply.apply(value); });
             button.setTextSize(13f);
+            TvGlassControls.apply(a, button, i == selected, false);
             TvFeaturedLists.addControl(a, row, button);
         }
         parent.addView(line);
@@ -311,8 +312,9 @@ final class TvDoubanDiscovery {
         // The label itself is deliberately not a focus target.
         a.body.addView(title);
         TvFeaturedLists.addControl(a, header, a.button("豆瓣  ▾", "source-switcher", a::chooseSources));
-        int selectedCount = (query.genre == 0 ? 0 : 1) + (query.area == 0 ? 0 : 1)
-                + (query.year == 0 ? 0 : 1) + (query.score == 0 ? 0 : 1);
+        int selectedCount = (query.type == 0 ? 0 : 1) + (query.genre == 0 ? 0 : 1)
+                + (query.area == 0 ? 0 : 1) + (query.year == 0 ? 0 : 1)
+                + (query.score == 0 ? 0 : 1);
         TvFeaturedLists.addControl(a, header, a.button(
                 (query.expanded ? "收起筛选" : "筛选") + (selectedCount == 0 ? "" : " · " + selectedCount),
                 "db-filter-toggle", () -> {
@@ -323,15 +325,18 @@ final class TvDoubanDiscovery {
                     screen.render.run();
                     a.restore(screen);
                 }));
+        for (int i = 0; i < header.getChildCount(); i++)
+            if (header.getChildAt(i) instanceof Button)
+                TvGlassControls.apply(a, (Button) header.getChildAt(i), false, false);
         a.body.addView(header);
         rows.add(header);
-        rows.add(chips(a, a.body, "db-type", "", TYPES, query.type, i -> {
-            query.type = i; reload(a, screen, query, 0, "db-type:" + i);
-        }));
-        rows.add(chips(a, a.body, "db-sort", "排序", SORTS, query.sort, i -> {
-            query.sort = i; reload(a, screen, query, 0, "db-sort:" + i);
-        }));
         if (query.expanded) {
+            rows.add(chips(a, a.body, "db-type", "形式", TYPES, query.type, i -> {
+                query.type = i; reload(a, screen, query, 0, "db-type:" + i);
+            }));
+            rows.add(chips(a, a.body, "db-sort", "排序", SORTS, query.sort, i -> {
+                query.sort = i; reload(a, screen, query, 0, "db-sort:" + i);
+            }));
             rows.add(chips(a, a.body, "db-genre", "类型", GENRES, query.genre, i -> {
                 query.genre = i; reload(a, screen, query, 0, "db-genre:" + i);
             }));
@@ -345,7 +350,7 @@ final class TvDoubanDiscovery {
                 query.score = i; reload(a, screen, query, 0, "db-score:" + i);
             });
             TvFeaturedLists.addControl(a, scoreRow, a.button("清空筛选", "db-reset", () -> {
-                query.genre = query.area = query.year = query.score = 0;
+                query.type = query.genre = query.area = query.year = query.score = query.sort = 0;
                 reload(a, screen, query, 0, "db-reset");
             }));
             rows.add(scoreRow);

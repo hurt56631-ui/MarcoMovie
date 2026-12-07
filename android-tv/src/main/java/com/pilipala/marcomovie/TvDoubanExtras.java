@@ -294,6 +294,7 @@ final class TvDoubanExtras {
             view.addView(shortItems);
             shortMore = a.button("更多短评", "detail-short-reviews",
                     () -> openReviews(a, subject, kind, false, 0, true));
+            TvGlassControls.apply(a, shortMore, false, true);
             TvFeaturedLists.addControl(a, view, shortMore);
             a.gap(view, 16);
             view.addView(a.text("豆瓣影评", 18, MainActivity.WHITE));
@@ -301,6 +302,7 @@ final class TvDoubanExtras {
             view.addView(longItems);
             longMore = a.button("更多影评", "detail-long-reviews",
                     () -> openReviews(a, subject, kind, true, 0, true));
+            TvGlassControls.apply(a, longMore, false, true);
             TvFeaturedLists.addControl(a, view, longMore);
             view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                 @Override public void onViewAttachedToWindow(View v) {
