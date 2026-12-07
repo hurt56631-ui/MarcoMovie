@@ -19,8 +19,8 @@ import java.util.*;
 /** Recent history above one category-based, vertically browsed library. */
 final class HomeScreen {
     static final int MAX_RETAINED_CARDS = 360;
-    static final long HERO_CROSSFADE_DURATION_MS = 360L;
-    static final long HERO_FOCUS_DEBOUNCE_MS = 180L;
+    static final long HERO_CROSSFADE_DURATION_MS = 200L;
+    static final long HERO_FOCUS_DEBOUNCE_MS = 100L;
     private static final long NAVIGATION_QUIET_MS = 160L;
     private long navigationUntil;
     private boolean navigationBusy, viewportPostersDeferred;
@@ -337,7 +337,7 @@ final class HomeScreen {
             renderCuratedSection(curatedCatalog);
             if (!a.layoutReady) {
                 a.startupCuratedBuildMs = android.os.SystemClock.elapsedRealtime() - curatedStart;
-                a.startupDramaCards = curatedDramaCards.size();
+                a.startupDramaCards = curatedMovieCards.size();
             }
             final int curatedTicket = ticket;
             if (!curatedCatalog.live || curatedCatalog.stale) {
@@ -1245,7 +1245,7 @@ final class HomeScreen {
                     buildCuratedHistorySignature(
                             selectCuratedRecentHistory(a.watchHistory(), a.privateMode));
             if (!Objects.equals(nextSig, lastCuratedHistorySig)) {
-                renderCuratedFirstShelfRow(curatedCatalog.hotDramas);
+                renderCuratedFirstShelfRow(curatedCatalog.hotMovies);
                 curatedFirstShelfRebuilt = true;
             }
         }
@@ -1691,11 +1691,11 @@ final class HomeScreen {
         curatedFirstShelfHost.setClipChildren(false);
         curatedFirstShelfHost.setClipToPadding(false);
         curatedHost.addView(curatedFirstShelfHost, new LinearLayout.LayoutParams(-1, -2));
-        renderCuratedFirstShelfRow(catalog.hotDramas);
+        renderCuratedFirstShelfRow(catalog.hotMovies);
         if (curatedFirstShelfHost.getChildCount() > 0) {
             a.gap(curatedHost, 18);
         }
-        if (!catalog.hotMovies.isEmpty()) {
+        if (!catalog.hotDramas.isEmpty()) {
             // The regular hero and the first playable shelf are fully wired on the initial frame.
             // Hold only a physically below-fold row. Reserve its space; a fast Down key
             // installs the actual focus targets synchronously before following the remote link.
@@ -1704,7 +1704,7 @@ final class HomeScreen {
             boolean defer =
                     deferStartupMovieShelf(
                             a.startupContentAt == 0 && !a.layoutReady,
-                            curatedHeroBtn != null && !curatedDramaCards.isEmpty(),
+                            curatedHeroBtn != null && !curatedMovieCards.isEmpty(),
                             minAbovePx,
                             a.windowHeight(),
                             a.current == null ? null : a.current.focus);
@@ -1719,10 +1719,10 @@ final class HomeScreen {
                             slot.setMinimumHeight(0);
                             buildCuratedShelf(
                                     slot,
-                                    "热门电影",
-                                    "home-curated-movie",
-                                    catalog.hotMovies,
-                                    curatedMovieCards,
+                                    "近期热剧",
+                                    "home-curated-drama",
+                                    catalog.hotDramas,
+                                    curatedDramaCards,
                                     false);
                             wireNavigation();
                         };
@@ -1735,10 +1735,10 @@ final class HomeScreen {
             } else {
                 buildCuratedShelf(
                         curatedHost,
-                        "热门电影",
-                        "home-curated-movie",
-                        catalog.hotMovies,
-                        curatedMovieCards,
+                        "近期热剧",
+                        "home-curated-drama",
+                        catalog.hotDramas,
+                        curatedDramaCards,
                         false);
             }
             a.gap(curatedHost, 22);
@@ -1863,32 +1863,32 @@ final class HomeScreen {
         return sb.toString();
     }
 
-    private void renderCuratedFirstShelfRow(List<Cms.Video> hotDramas) {
+    private void renderCuratedFirstShelfRow(List<Cms.Video> hotMovies) {
         if (curatedFirstShelfHost == null) return;
         curatedFirstShelfHost.removeAllViews();
         curatedHistoryCards.clear();
-        curatedDramaCards.clear();
+        curatedMovieCards.clear();
 
         List<WatchHistory.Entry> recent =
                 selectCuratedRecentHistory(a.watchHistory(), a.privateMode);
         lastCuratedHistorySig = buildCuratedHistorySignature(recent);
-        boolean hasDramas = hotDramas != null && !hotDramas.isEmpty();
+        boolean hasMovies = hotMovies != null && !hotMovies.isEmpty();
 
         if (recent.isEmpty()) {
-            if (hasDramas) {
+            if (hasMovies) {
                 buildCuratedShelf(
                         curatedFirstShelfHost,
-                        "近期热剧",
-                        "home-curated-drama",
-                        hotDramas,
-                        curatedDramaCards,
+                        "热门电影",
+                        "home-curated-movie",
+                        hotMovies,
+                        curatedMovieCards,
                         true,
                         false);
             }
             return;
         }
 
-        if (!hasDramas) {
+        if (!hasMovies) {
             buildCuratedHistoryShelfBlock(curatedFirstShelfHost, recent, true);
             return;
         }
@@ -1919,12 +1919,12 @@ final class HomeScreen {
         dividerCol.addView(dividerLine, divLp);
         splitRow.addView(dividerCol, new LinearLayout.LayoutParams(-2, -2));
 
-        LinearLayout dramaCol = a.vertical();
-        dramaCol.setClipChildren(true);
-        dramaCol.setClipToPadding(true);
+        LinearLayout movieCol = a.vertical();
+        movieCol.setClipChildren(true);
+        movieCol.setClipToPadding(true);
         buildCuratedShelf(
-                dramaCol, "近期热剧", "home-curated-drama", hotDramas, curatedDramaCards, true, true);
-        splitRow.addView(dramaCol, new LinearLayout.LayoutParams(0, -2, 1f));
+                movieCol, "热门电影", "home-curated-movie", hotMovies, curatedMovieCards, true, true);
+        splitRow.addView(movieCol, new LinearLayout.LayoutParams(0, -2, 1f));
 
         curatedFirstShelfHost.addView(splitRow, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -2526,7 +2526,7 @@ final class HomeScreen {
                 tv.animate()
                         .alpha(1f)
                         .translationX(0f)
-                        .setDuration(isPreview ? 190L : 120L)
+                        .setDuration(120L)
                         .setInterpolator(MotionTokens.createDecelerateInterpolator())
                         .start();
             }
@@ -4820,7 +4820,8 @@ final class HomeScreen {
                     "home-curated-hero-play",
                     "home-curated-history:0",
                     "home-history:0",
-                    "home-curated-drama:0",
+                    "home-curated-movie:0",
+                "home-curated-drama:0",
                     "home-tab:0",
                     "source-switcher"
                 };
@@ -4914,21 +4915,21 @@ final class HomeScreen {
 
         List<View> firstRowCards = new ArrayList<>();
         firstRowCards.addAll(curatedHistoryCards);
-        firstRowCards.addAll(curatedDramaCards);
+        firstRowCards.addAll(curatedMovieCards);
 
         int firstAfterHeroId =
                 !firstRowCards.isEmpty()
                         ? firstRowCards.get(0).getId()
-                        : !curatedMovieCards.isEmpty()
-                                ? curatedMovieCards.get(0).getId()
+                        : !curatedDramaCards.isEmpty()
+                                ? curatedDramaCards.get(0).getId()
                                 : !historyCards.isEmpty()
                                         ? historyCards.get(0).getId()
                                         : source.getId();
-        int firstAfterDramasId =
-                !curatedMovieCards.isEmpty()
-                        ? curatedMovieCards.get(0).getId()
-                        : !historyCards.isEmpty() ? historyCards.get(0).getId() : source.getId();
         int firstAfterMoviesId =
+                !curatedDramaCards.isEmpty()
+                        ? curatedDramaCards.get(0).getId()
+                        : !historyCards.isEmpty() ? historyCards.get(0).getId() : source.getId();
+        int firstAfterDramasId =
                 !historyCards.isEmpty() ? historyCards.get(0).getId() : source.getId();
 
         if (curatedHeroBtn != null) {
@@ -4954,14 +4955,14 @@ final class HomeScreen {
                                     : c.getId()));
             c.setOnKeyListener(curatedHeroBtn == null ? revealTopBarOnUp : null);
             // Each shelf scrolls independently. The key handler resolves UP/DOWN at key time.
-            c.setNextFocusDownId(!curatedMovieCards.isEmpty() ? View.NO_ID : firstAfterDramasId);
+            c.setNextFocusDownId(!curatedDramaCards.isEmpty() ? View.NO_ID : firstAfterMoviesId);
         }
         if (tvLeftDock && !firstRowCards.isEmpty()) {
             a.homeDock.leftEdge(firstRowCards.get(0), false);
         }
-        horizontal(curatedMovieCards);
-        for (int i = 0; i < curatedMovieCards.size(); i++) {
-            View c = curatedMovieCards.get(i);
+        horizontal(curatedDramaCards);
+        for (int i = 0; i < curatedDramaCards.size(); i++) {
+            View c = curatedDramaCards.get(i);
             boolean isTopContentRow = firstRowCards.isEmpty() && curatedHeroBtn == null;
             c.setNextFocusUpId(
                     !firstRowCards.isEmpty()
@@ -4974,20 +4975,20 @@ final class HomeScreen {
                                                     .getId()
                                             : c.getId()));
             c.setOnKeyListener(isTopContentRow ? revealTopBarOnUp : null);
-            c.setNextFocusDownId(firstAfterMoviesId);
+            c.setNextFocusDownId(firstAfterDramasId);
         }
-        if (tvLeftDock && !curatedMovieCards.isEmpty()) {
-            a.homeDock.leftEdge(curatedMovieCards.get(0), false);
+        if (tvLeftDock && !curatedDramaCards.isEmpty()) {
+            a.homeDock.leftEdge(curatedDramaCards.get(0), false);
         }
 
         if (doubleCuratedShelves()) {
-            wireDoubleCuratedShelf(curatedDramaCards, curatedHistoryCards, tvLeftDock);
-            wireDoubleCuratedShelf(curatedMovieCards, java.util.Collections.emptyList(), tvLeftDock);
+            wireDoubleCuratedShelf(curatedMovieCards, curatedHistoryCards, tvLeftDock);
+            wireDoubleCuratedShelf(curatedDramaCards, java.util.Collections.emptyList(), tvLeftDock);
         }
 
         int aboveHistoryId =
-                !curatedMovieCards.isEmpty()
-                        ? curatedMovieCards.get(0).getId()
+                !curatedDramaCards.isEmpty()
+                        ? curatedDramaCards.get(0).getId()
                         : !firstRowCards.isEmpty()
                                 ? firstRowCards.get(0).getId()
                                 : curatedHeroBtn != null ? curatedHeroBtn.getId() : View.NO_ID;
@@ -5330,19 +5331,19 @@ final class HomeScreen {
         if (isWithinDoubleShelfMove(focus, key)) return false;
         final int sequence = ++shelfKeySequence;
         boolean down = key == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
-        if (down && (curatedHistoryCards.contains(focus) || curatedDramaCards.contains(focus))) {
+        if (down && (curatedHistoryCards.contains(focus) || curatedMovieCards.contains(focus))) {
             completeColdMovieShelf();
-            if (curatedMovieCards.isEmpty()) return false;
+            if (curatedDramaCards.isEmpty()) return false;
         } else if (key != android.view.KeyEvent.KEYCODE_DPAD_UP
-                || !curatedMovieCards.contains(focus)
-                || (curatedHistoryCards.isEmpty() && curatedDramaCards.isEmpty())) return false;
+                || !curatedDramaCards.contains(focus)
+                || (curatedHistoryCards.isEmpty() && curatedMovieCards.isEmpty())) return false;
 
         View first =
                 down
-                        ? curatedMovieCards.get(0)
+                        ? curatedDramaCards.get(0)
                         : !curatedHistoryCards.isEmpty()
                                 ? curatedHistoryCards.get(0)
-                                : curatedDramaCards.get(0);
+                                : curatedMovieCards.get(0);
         if (first.getWidth() == 0) {
             // A fast DOWN can create the deferred movie shelf before its first layout.
             // Wait for real positions, and discard the move after a new key, rebuild or departure.
@@ -5383,13 +5384,13 @@ final class HomeScreen {
         ShelfColumn<View> column =
                 new ShelfColumn<>(xy[0], xy[0] + focus.getWidth(), sourceLeft, sourceRight);
         if (down) {
-            considerShelf(doubleCuratedShelves() ? curatedVisualRow(curatedMovieCards, false)
-                    : curatedMovieCards, column, left, right, xy);
-        } else if (doubleCuratedShelves() && curatedDramaCards.size() > 1) {
-            considerShelf(curatedVisualRow(curatedDramaCards, true), column, left, right, xy);
+            considerShelf(doubleCuratedShelves() ? curatedVisualRow(curatedDramaCards, false)
+                    : curatedDramaCards, column, left, right, xy);
+        } else if (doubleCuratedShelves() && curatedMovieCards.size() > 1) {
+            considerShelf(curatedVisualRow(curatedMovieCards, true), column, left, right, xy);
         } else {
             considerShelf(curatedHistoryCards, column, left, right, xy);
-            considerShelf(curatedDramaCards, column, left, right, xy);
+            considerShelf(curatedMovieCards, column, left, right, xy);
         }
         View target = column.target;
         if (target == null) return;
