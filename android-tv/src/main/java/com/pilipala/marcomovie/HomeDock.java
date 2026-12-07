@@ -61,6 +61,9 @@ final class HomeDock {
     private float animatingTopTarget = -1f;
     private android.animation.ValueAnimator topTransitionAnimator;
     private android.animation.ValueAnimator leftExpandAnimator;
+    private boolean leftHidden;
+    private static final long LEFT_HIDE_DELAY_MS = 3000L;
+    private final Runnable hideLeftDock = () -> hideLeftIfIdle();
     private java.lang.ref.WeakReference<View> menuReturnRef;
     final float navScale, fitScale;
     final int crossDp, mainDp, cellDp;
@@ -149,7 +152,7 @@ final class HomeDock {
     }
 
     int leftSafeInsetPx() {
-        if (tvLeft) return a.dp(Math.max(64, crossDp + 18));
+        // Left rail overlays the content instead of reserving a permanent empty gutter.
         return a.dp(sideMarginDp);
     }
 
@@ -704,7 +707,16 @@ final class HomeDock {
                         a.current.homeReturnFocus = (String) oldFocus.getTag();
                         navigation.remember(oldFocus);
                     }
-                    if (tvLeft) setExpanded(inDock);
+                    if (tvLeft) {
+                        if (inDock) {
+                            a.ui.removeCallbacks(hideLeftDock);
+                            setLeftHidden(false);
+                            setExpanded(true);
+                        } else {
+                            setExpanded(false);
+                            scheduleLeftHide();
+                        }
+                    }
                     if (tvTopLabeled && contains(oldFocus) != inDock) {
                         updateTopFocusBoost(inDock);
                     }
@@ -717,6 +729,7 @@ final class HomeDock {
                 new View.OnAttachStateChangeListener() {
                     @Override
                     public void onViewAttachedToWindow(View v) {
+                        if (tvLeft) scheduleLeftHide();
                         View host = a.root != null ? a.root : v;
                         ViewTreeObserver vto = host.getViewTreeObserver();
                         if (vto != null && vto.isAlive()) {
@@ -727,6 +740,9 @@ final class HomeDock {
 
                     @Override
                     public void onViewDetachedFromWindow(View v) {
+                        a.ui.removeCallbacks(hideLeftDock);
+                        rail.animate().cancel();
+                        if (edgeShade != null) edgeShade.animate().cancel();
                         View host = a.root != null ? a.root : v;
                         ViewTreeObserver vto = host.getViewTreeObserver();
                         if (vto != null && vto.isAlive()) {
@@ -744,6 +760,33 @@ final class HomeDock {
             }
         }
         selectLens(items[homeIndex]);
+        if (tvLeft) scheduleLeftHide();
+    }
+
+    private void scheduleLeftHide() {
+        if (!tvLeft) return;
+        a.ui.removeCallbacks(hideLeftDock);
+        if (!contains(a.getCurrentFocus())) a.ui.postDelayed(hideLeftDock, LEFT_HIDE_DELAY_MS);
+    }
+
+    private void hideLeftIfIdle() {
+        if (a.homeDock != this || !rail.isAttachedToWindow() || contains(a.getCurrentFocus())) return;
+        setLeftHidden(true);
+    }
+
+    private void setLeftHidden(boolean hidden) {
+        if (!tvLeft || leftHidden == hidden) return;
+        leftHidden = hidden;
+        // Translation leaves the explicit DPAD links intact, including hidden rail targets.
+        // Use the maximum rail/shade width so an in-flight expansion cannot leave a sliver.
+        float x = hidden ? -a.dp(Math.max(crossDp + 32, Math.round(252 * fitScale) + 12)) : 0f;
+        long duration = isSystemAnimationDisabled() ? 0L : 180L;
+        rail.animate().cancel();
+        rail.animate().translationX(x).setDuration(duration).start();
+        if (edgeShade != null) {
+            edgeShade.animate().cancel();
+            edgeShade.animate().translationX(x).setDuration(duration).start();
+        }
     }
 
     private void selectLens(View v) {
@@ -1182,8 +1225,24 @@ final class HomeDock {
 
     boolean key(KeyEvent event) {
         View focused = a.getCurrentFocus();
-        if (!contains(focused)) return false;
         int key = event.getKeyCode();
+        if (!contains(focused)) {
+            // Only intercept a left edge with a real dock destination. All intermediate
+            // poster/category movement remains in HomeScreen's existing DPAD handler.
+            if (tvLeft && focused != null && key == KeyEvent.KEYCODE_DPAD_LEFT) {
+                int id = focused.getNextFocusLeftId();
+                View target = id == View.NO_ID ? null : ownerRoot.findViewById(id);
+                if (contains(target)) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                        a.ui.removeCallbacks(hideLeftDock);
+                        setLeftHidden(false);
+                        target.requestFocus();
+                    }
+                    return true;
+                }
+            }
+            return false;
+        }
         if ((tvLeft || topMode) && key == KeyEvent.KEYCODE_BACK) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) returnToContent();
             return true;
