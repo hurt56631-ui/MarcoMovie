@@ -31,6 +31,30 @@ final class TvDetailTrailer {
     private Runnable pendingStart;
     private Runnable timeout;
     private VideoSize videoSize;
+    private boolean firstFrame;
+    private PlaybackStateListener playbackStateListener;
+
+    interface PlaybackStateListener {
+        void onChanged(boolean available, boolean playing);
+    }
+
+    void setPlaybackStateListener(PlaybackStateListener listener) {
+        playbackStateListener = listener;
+    }
+
+    private void notifyPlaybackState() {
+        if (playbackStateListener != null) {
+            playbackStateListener.onChanged(
+                    firstFrame && player != null, firstFrame && player != null && player.isPlaying());
+        }
+    }
+
+    void togglePlayback() {
+        if (player == null || !firstFrame) return;
+        if (player.getPlayWhenReady()) player.pause();
+        else if (canPlay()) player.play();
+    }
+
     private final ViewTreeObserver.OnWindowFocusChangeListener windowFocus =
             focused -> {
                 if (!focused && (player != null || pendingStart != null)) stop();
@@ -173,6 +197,13 @@ final class TvDetailTrailer {
                             timeout = null;
                             applyFraming();
                             backdrop.setTrailerVisible(true);
+                            firstFrame = true;
+                            notifyPlaybackState();
+                        }
+
+                        @Override
+                        public void onIsPlayingChanged(boolean isPlaying) {
+                            if (player == playing && firstFrame) notifyPlaybackState();
                         }
 
                         @Override
@@ -222,6 +253,9 @@ final class TvDetailTrailer {
         backdrop.setTrailerVisible(false);
         ExoPlayer old = player;
         player = null;
+        boolean hadFrame = firstFrame;
+        firstFrame = false;
+        if (hadFrame) notifyPlaybackState();
         if (old != null) {
             try {
                 old.release();

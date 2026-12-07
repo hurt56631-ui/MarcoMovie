@@ -367,6 +367,9 @@ final class TvV17DetailScreen {
     final FrameLayout view;
     final ImmersivePoster cover;
     private final TvDetailTrailer trailer;
+    private Button trailerToggle;
+    private View focusBeforeTrailer;
+    private boolean trailerHidesInfo;
     final LinearLayout seasonHost;
     final FrameLayout topBarContainer;
     final View topScrim;
@@ -528,6 +531,7 @@ final class TvV17DetailScreen {
         }
         cover.backdrop.setTag("detail-backdrop");
         cover.backdrop.leftAlignedHero = true;
+        cover.backdrop.allowPortraitFallback = false;
         cover.backdrop.ambientColor = initialAmbient;
         cover.onAmbientChanged = color -> view.setBackgroundColor(color);
         view.addView(cover.backdrop, new FrameLayout.LayoutParams(-1, -1));
@@ -1073,6 +1077,27 @@ final class TvV17DetailScreen {
         cueLp.bottomMargin = a.dp(14);
         view.addView(scrollCueView, cueLp);
         updateScrollCueForScrollY(0);
+
+        trailerToggle =
+                DetailScreen.glassNavButton(
+                        a, "暂停预告", "detail-trailer-toggle", false, trailer::togglePlayback);
+        trailerToggle.setId(View.generateViewId());
+        trailerToggle.setVisibility(View.GONE);
+        FrameLayout.LayoutParams trailerLp =
+                new FrameLayout.LayoutParams(-2, a.dp(38), Gravity.TOP | Gravity.END);
+        trailerLp.topMargin = a.dp(18);
+        trailerLp.rightMargin = a.dp(sidePadDp);
+        view.addView(trailerToggle, trailerLp);
+        trailerToggle.setOnKeyListener(
+                (v, key, event) -> {
+                    if (key != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return false;
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        trailer.togglePlayback();
+                    }
+                    return true;
+                });
+        trailerToggle.setNextFocusDownId(play.getId());
+        trailer.setPlaybackStateListener(this::applyTrailerPlaybackState);
 
         // Tier 1: Warehouse & Streaming Source Capsule Rail
         tier1Section = a.vertical();
@@ -2962,8 +2987,38 @@ final class TvV17DetailScreen {
         styleHeartFavorite(favorite.hasFocus(), selected);
     }
 
+    private void applyTrailerPlaybackState(boolean available, boolean playing) {
+        if (trailerToggle == null) return;
+        if (playing) {
+            if (trailerHidesInfo) return;
+            View focused = view.findFocus();
+            if (focused != trailerToggle) focusBeforeTrailer = focused;
+            trailerToggle.setVisibility(View.VISIBLE);
+            trailerToggle.setText("暂停预告");
+            trailerToggle.requestFocus();
+            trailerHidesInfo = true;
+            scroll.setVisibility(View.INVISIBLE);
+            scrollCueView.setVisibility(View.INVISIBLE);
+            stopScrollCueBob();
+        } else {
+            boolean wasHidden = trailerHidesInfo;
+            boolean toggleFocused = trailerToggle.hasFocus();
+            trailerHidesInfo = false;
+            scroll.setVisibility(View.VISIBLE);
+            trailerToggle.setText("继续预告");
+            trailerToggle.setVisibility(available ? View.VISIBLE : View.GONE);
+            updateScrollCueForScrollY(scroll.getScrollY());
+            if (!available && (wasHidden || toggleFocused) && view.isAttachedToWindow()) {
+                View target = focusBeforeTrailer;
+                if (target == null || !target.isShown() || !target.isEnabled()) target = play;
+                if (target.isShown() && target.isEnabled()) target.requestFocus();
+            }
+            if (!available) focusBeforeTrailer = null;
+        }
+    }
+
     private void updateScrollCueForScrollY(int scrollY) {
-        if (scrollCueView == null) return;
+        if (scrollCueView == null || trailerHidesInfo) return;
         float alpha = computeScrollCueAlpha(scrollY, host.dp(52));
         if (alpha <= 0.02f) {
             if (scrollCueView.getVisibility() != View.INVISIBLE) {

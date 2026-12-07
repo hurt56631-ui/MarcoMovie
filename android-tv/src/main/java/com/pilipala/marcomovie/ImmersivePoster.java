@@ -5443,6 +5443,7 @@ final class ImmersivePoster extends FrameLayout {
         int ambientColor = 0xff090c14;
         float scrollProgress = 0f;
         boolean leftAlignedHero = false;
+        boolean allowPortraitFallback = true;
         private boolean trailerVisible;
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -5738,6 +5739,7 @@ final class ImmersivePoster extends FrameLayout {
             // still resolving or for titles with zero 16:9 artwork), compose a non-stretched
             // right-framed cinema showcase with smooth ambient edge feathering (never a blank
             // void).
+            if (!allowPortraitFallback) return;
             Bitmap portrait = rawBitmap != null && !rawBitmap.isRecycled() ? rawBitmap : null;
             if (portrait != null && portrait.getWidth() > 0 && portrait.getHeight() > 0) {
                 int bw = portrait.getWidth();
