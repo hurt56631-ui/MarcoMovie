@@ -450,7 +450,6 @@ final class TvV17DetailScreen {
     private final List<Button> tier2Buttons = new ArrayList<>();
     private final List<Button> tier3ControlButtons = new ArrayList<>();
     private final List<List<View>> tier3GridRows = new ArrayList<>();
-    private View lastFocusedEpisodeCard;
     private int activeInlineLineIdx = 0;
     private int activeInlinePage = 0;
     private long lastTier2HorizontalDpadTime = 0L;
@@ -1292,6 +1291,9 @@ final class TvV17DetailScreen {
         LinearLayout.LayoutParams seasonLp = new LinearLayout.LayoutParams(-1, -2);
         seasonLp.topMargin = a.dp(22);
         content.addView(seasonHost, seasonLp);
+        seasonHost.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot) v.post(this::wireWorkbenchFocusLinks);
+        });
         if (!a.privateMode) {
             doubanReviews = new TvDoubanExtras.ReviewPanel(a, scroll, this::wireWorkbenchFocusLinks);
             content.addView(doubanReviews.view);
@@ -1654,7 +1656,6 @@ final class TvV17DetailScreen {
     private void rebuildInlineLineAndEpisodeTiers(String focusTag) {
         boolean playable = video != null && video.lines != null && !video.lines.isEmpty();
         if (!playable) {
-            lastFocusedEpisodeCard = null;
             tier3Cells.removeAllViews();
             tier2Section.setVisibility(View.GONE);
             tier3Section.setVisibility(View.GONE);
@@ -1929,7 +1930,6 @@ final class TvV17DetailScreen {
     }
 
     private void renderTier3Episodes(String focusTag) {
-        lastFocusedEpisodeCard = null;
         tier3ControlStrip.removeAllViews();
         tier3ControlButtons.clear();
         tier3Cells.removeAllViews();
@@ -2145,12 +2145,7 @@ final class TvV17DetailScreen {
                             bookmarkedEpisode,
                             false,
                             compact,
-                            (v, focused) -> {
-                                if (!focused) return;
-                                lastFocusedEpisodeCard = v;
-                                for (Button control : tier3ControlButtons)
-                                    control.setNextFocusDownId(v.getId());
-                            });
+                            (v, focused) -> {});
             if (card instanceof TvEpisodeFocusCard
                     && totalEpisodes > 1
                     && TvEpisodeFocusCard.inWarmRow(i - start, columns))
@@ -2191,188 +2186,28 @@ final class TvV17DetailScreen {
     }
 
     private void wireWorkbenchFocusLinks() {
+        List<List<View>> rows = new ArrayList<>();
+        TvOrderedFocus.row(rows, back);
+        TvOrderedFocus.row(rows, synopsisMoreBtn);
+
         List<Button> primaryButtons = new ArrayList<>();
-        if (play.getVisibility() == View.VISIBLE && play.isEnabled()) primaryButtons.add(play);
-        if (favorite.getVisibility() == View.VISIBLE) primaryButtons.add(favorite);
-        if (allSourceSearchBtn.getVisibility() == View.VISIBLE)
-            primaryButtons.add(allSourceSearchBtn);
-        if (scrapeBtn.getVisibility() == View.VISIBLE) primaryButtons.add(scrapeBtn);
-        if (seasonsBtn.getVisibility() == View.VISIBLE) primaryButtons.add(seasonsBtn);
+        for (Button button : new Button[] {play, favorite, allSourceSearchBtn, scrapeBtn, seasonsBtn}) {
+            if (TvOrderedFocus.eligible(button)) primaryButtons.add(button);
+        }
         workbenchState.primaryCount = primaryButtons.size();
+        TvOrderedFocus.row(rows, primaryButtons);
+        TvOrderedFocus.row(rows, tier1Buttons);
+        // The preferred-line action is physically above the line rail.
+        TvOrderedFocus.row(rows, preferredLineBtn);
+        TvOrderedFocus.row(rows, tier2Buttons);
+        TvOrderedFocus.row(rows, tier3ControlButtons);
+        for (List<View> episodeRow : tier3GridRows) TvOrderedFocus.row(rows, episodeRow);
 
-        int primaryEntryId =
-                (lastFocusedPrimaryId != View.NO_ID
-                                && isVisibleButton(primaryButtons, lastFocusedPrimaryId))
-                        ? lastFocusedPrimaryId
-                        : (play.isEnabled() && play.getVisibility() == View.VISIBLE
-                                ? play.getId()
-                                : favorite.getId());
-        int tier1EntryId =
-                (lastFocusedTier1Id != View.NO_ID
-                                && isVisibleButton(tier1Buttons, lastFocusedTier1Id))
-                        ? lastFocusedTier1Id
-                        : (tier1Buttons.isEmpty() ? View.NO_ID : tier1Buttons.get(0).getId());
-        int tier2EntryId =
-                (lastFocusedTier2Id != View.NO_ID
-                                && isVisibleButton(tier2Buttons, lastFocusedTier2Id))
-                        ? lastFocusedTier2Id
-                        : (tier2Buttons.isEmpty() ? View.NO_ID : tier2Buttons.get(0).getId());
-        int tier3ControlsEntryId = resolveTier3ControlsEntryId();
-        int tier3GridEntryId =
-                lastFocusedEpisodeCard != null
-                        ? lastFocusedEpisodeCard.getId()
-                        : !tier3GridRows.isEmpty() && !tier3GridRows.get(0).isEmpty()
-                                ? tier3GridRows.get(0).get(0).getId()
-                                : View.NO_ID;
-
-        int belowBackId =
-                synopsisMoreBtn.getVisibility() == View.VISIBLE
-                        ? synopsisMoreBtn.getId()
-                        : primaryEntryId;
-        back.setNextFocusUpId(back.getId());
-        back.setNextFocusLeftId(back.getId());
-        back.setNextFocusRightId(back.getId());
-        back.setNextFocusDownId(belowBackId);
-
-        if (synopsisMoreBtn.getVisibility() == View.VISIBLE) {
-            synopsisMoreBtn.setNextFocusUpId(back.getId());
-            synopsisMoreBtn.setNextFocusDownId(primaryEntryId);
-            synopsisMoreBtn.setNextFocusLeftId(synopsisMoreBtn.getId());
-            synopsisMoreBtn.setNextFocusRightId(synopsisMoreBtn.getId());
-        }
-
-        int extraEntryId = detailExtrasEntryId();
-        if (tier3GridEntryId == View.NO_ID) tier3GridEntryId = extraEntryId;
-
-        int abovePrimaryId =
-                synopsisMoreBtn.getVisibility() == View.VISIBLE
-                        ? synopsisMoreBtn.getId()
-                        : back.getId();
-        int belowPrimaryId =
-                tier1EntryId != View.NO_ID
-                        ? tier1EntryId
-                        : (tier2EntryId != View.NO_ID
-                                ? tier2EntryId
-                                : (tier3ControlsEntryId != View.NO_ID
-                                        ? tier3ControlsEntryId
-                                        : tier3GridEntryId));
-        wireHorizontalRow(primaryButtons, abovePrimaryId, belowPrimaryId);
-
-        int belowTier1Id =
-                tier2EntryId != View.NO_ID
-                        ? tier2EntryId
-                        : (tier3ControlsEntryId != View.NO_ID
-                                ? tier3ControlsEntryId
-                                : tier3GridEntryId);
-        wireHorizontalRow(tier1Buttons, primaryEntryId, belowTier1Id);
-
-        int aboveTier2Id = tier1EntryId != View.NO_ID ? tier1EntryId : primaryEntryId;
-        int belowTier2Id =
-                tier3ControlsEntryId != View.NO_ID ? tier3ControlsEntryId : tier3GridEntryId;
-        boolean prefLineVisible =
-                preferredLineBtn.getVisibility() == View.VISIBLE
-                        && tier2Section.getVisibility() == View.VISIBLE;
-        int tier2UpTargetId = prefLineVisible ? preferredLineBtn.getId() : aboveTier2Id;
-        wireHorizontalRow(tier2Buttons, tier2UpTargetId, belowTier2Id);
-        if (prefLineVisible) {
-            preferredLineBtn.setNextFocusUpId(
-                    aboveTier2Id != View.NO_ID ? aboveTier2Id : preferredLineBtn.getId());
-            preferredLineBtn.setNextFocusDownId(
-                    tier2EntryId != View.NO_ID
-                            ? tier2EntryId
-                            : (belowTier2Id != View.NO_ID
-                                    ? belowTier2Id
-                                    : preferredLineBtn.getId()));
-            preferredLineBtn.setNextFocusLeftId(preferredLineBtn.getId());
-            preferredLineBtn.setNextFocusRightId(preferredLineBtn.getId());
-        }
-
-        int aboveTier3CtrlId = tier2EntryId != View.NO_ID ? tier2EntryId : aboveTier2Id;
-        wireHorizontalRow(tier3ControlButtons, aboveTier3CtrlId, tier3GridEntryId);
-
-        for (int r = 0; r < tier3GridRows.size(); r++) {
-            List<View> row = tier3GridRows.get(r);
-            for (int c = 0; c < row.size(); c++) {
-                View btn = row.get(c);
-                btn.setNextFocusLeftId(c == 0 ? btn.getId() : row.get(c - 1).getId());
-                btn.setNextFocusRightId(c == row.size() - 1 ? btn.getId() : row.get(c + 1).getId());
-                if (r == 0) {
-                    int upId =
-                            tier3ControlsEntryId != View.NO_ID
-                                    ? tier3ControlsEntryId
-                                    : aboveTier3CtrlId;
-                    btn.setNextFocusUpId(upId);
-                } else {
-                    List<View> prevRow = tier3GridRows.get(r - 1);
-                    btn.setNextFocusUpId(prevRow.get(Math.min(c, prevRow.size() - 1)).getId());
-                }
-                if (r < tier3GridRows.size() - 1) {
-                    List<View> nextRow = tier3GridRows.get(r + 1);
-                    btn.setNextFocusDownId(nextRow.get(Math.min(c, nextRow.size() - 1)).getId());
-                } else {
-                    btn.setNextFocusDownId(extraEntryId == View.NO_ID ? btn.getId() : extraEntryId);
-                }
-            }
-        }
-        int lastWorkbenchId = primaryEntryId;
-        if (tier1EntryId != View.NO_ID) lastWorkbenchId = tier1EntryId;
-        if (tier2EntryId != View.NO_ID) lastWorkbenchId = tier2EntryId;
-        if (tier3ControlsEntryId != View.NO_ID) lastWorkbenchId = tier3ControlsEntryId;
-        if (!tier3GridRows.isEmpty()) {
-            List<View> last = tier3GridRows.get(tier3GridRows.size() - 1);
-            if (!last.isEmpty()) lastWorkbenchId = last.get(0).getId();
-        }
-        wireDetailExtras(lastWorkbenchId);
-    }
-
-    private int detailExtrasEntryId() {
-        if (castRow != null && castRow.getChildCount() > 0
-                && castRow.getChildAt(0).isFocusable()) return castRow.getChildAt(0).getId();
-        return doubanReviews == null ? View.NO_ID : doubanReviews.entryId();
-    }
-
-    private void wireDetailExtras(int above) {
-        int reviews = doubanReviews == null ? View.NO_ID : doubanReviews.entryId();
-        int firstCast = View.NO_ID;
-        if (castRow != null) {
-            for (int i = 0; i < castRow.getChildCount(); i++) {
-                View card = castRow.getChildAt(i);
-                if (!card.isFocusable()) continue;
-                if (firstCast == View.NO_ID) firstCast = card.getId();
-                card.setNextFocusLeftId(castRow.getChildAt(Math.max(0, i - 1)).getId());
-                card.setNextFocusRightId(castRow.getChildAt(Math.min(castRow.getChildCount() - 1, i + 1)).getId());
-                card.setNextFocusUpId(above == View.NO_ID ? card.getId() : above);
-                card.setNextFocusDownId(reviews == View.NO_ID ? card.getId() : reviews);
-            }
-        }
-        if (doubanReviews != null) doubanReviews.wireUp(firstCast == View.NO_ID ? above : firstCast);
-    }
-
-    private int resolveTier3ControlsEntryId() {
-        if (tier3ControlButtons.isEmpty()) return View.NO_ID;
-        String activeRangeTag = "episodes-range:" + activeInlinePage;
-        for (Button b : tier3ControlButtons) {
-            if (activeRangeTag.equals(b.getTag())) return b.getId();
-        }
-        return tier3ControlButtons.get(0).getId();
-    }
-
-    private static boolean isVisibleButton(List<Button> list, int id) {
-        for (Button b : list) {
-            if (b != null && b.getId() == id && b.getVisibility() == View.VISIBLE) return true;
-        }
-        return false;
-    }
-
-    private static void wireHorizontalRow(List<Button> row, int upId, int downId) {
-        for (int i = 0; i < row.size(); i++) {
-            Button b = row.get(i);
-            if (b == null) continue;
-            b.setNextFocusLeftId(i == 0 ? b.getId() : row.get(i - 1).getId());
-            b.setNextFocusRightId(i == row.size() - 1 ? b.getId() : row.get(i + 1).getId());
-            b.setNextFocusUpId(upId != View.NO_ID ? upId : b.getId());
-            b.setNextFocusDownId(downId != View.NO_ID ? downId : b.getId());
-        }
+        // The cast, related seasons and reviews follow the episode rows in layout order.
+        TvOrderedFocus.tree(rows, castRow);
+        TvOrderedFocus.tree(rows, seasonHost);
+        if (doubanReviews != null) doubanReviews.appendFocusRows(rows);
+        TvOrderedFocus.wire(rows);
     }
 
     private void styleWarehousePill(boolean focused) {

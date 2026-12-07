@@ -196,6 +196,18 @@ final class TvDoubanExtras {
         return meta.isEmpty() ? text : meta + "\n" + text;
     }
 
+    private static TextView readableReview(MainActivity a, Review item, int max, int size, String tag) {
+        TextView text = a.text(description(item, max), size, MainActivity.WHITE);
+        text.setId(View.generateViewId());
+        text.setTag(tag);
+        text.setFocusable(true);
+        text.setFocusableInTouchMode(true);
+        text.setPadding(a.dp(8), a.dp(5), a.dp(8), a.dp(5));
+        text.setOnFocusChangeListener((v, focused) ->
+                text.setBackgroundColor(focused ? 0x36ffffff : 0x00000000));
+        return text;
+    }
+
     private static void showReviewPage(MainActivity a, String id, String kind, boolean longReview, int page) {
         a.renderPage(longReview ? "豆瓣影评" : "豆瓣短评", "公开评价 · 可能包含剧透");
         MainActivity.Screen screen = a.current;
@@ -212,7 +224,7 @@ final class TvDoubanExtras {
                     status.setText(items == null ? "暂时无法获取，请重试。"
                             : items.isEmpty() ? "暂无评价" : "第 " + (page + 1) + " 页");
                     if (items != null) for (Review item : items) {
-                        TextView text = a.text(description(item, 800), 15, MainActivity.WHITE);
+                        TextView text = readableReview(a, item, 800, 15, "review-body:" + results.getChildCount());
                         results.addView(text);
                         if (longReview && item.id.matches("[0-9]{5,12}")) {
                             Button open = a.button("阅读豆瓣原文", "review:" + item.id, () -> {
@@ -236,7 +248,11 @@ final class TvDoubanExtras {
                             a.button("下一页", "primary",
                                     () -> openReviews(a, id, kind, longReview, page + 1, false)));
                     results.addView(footer);
-                    TvFeaturedLists.wireControls(a, footer, null, false);
+                    List<List<View>> rows = new ArrayList<>();
+                    TvOrderedFocus.tree(rows, results);
+                    TvOrderedFocus.wire(rows);
+                    View focused = a.getCurrentFocus();
+                    if (focused == null || !focused.isShown()) a.restore(screen);
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
@@ -331,17 +347,12 @@ final class TvDoubanExtras {
             });
         }
 
-        int entryId() { return view.getVisibility() == View.VISIBLE ? shortMore.getId() : View.NO_ID; }
-
-        void wireUp(int above) {
-            shortMore.setNextFocusUpId(above == View.NO_ID ? shortMore.getId() : above);
-            shortMore.setNextFocusDownId(longMore.getId());
-            longMore.setNextFocusUpId(shortMore.getId());
-            longMore.setNextFocusDownId(longMore.getId());
-            shortMore.setNextFocusLeftId(shortMore.getId());
-            shortMore.setNextFocusRightId(shortMore.getId());
-            longMore.setNextFocusLeftId(longMore.getId());
-            longMore.setNextFocusRightId(longMore.getId());
+        void appendFocusRows(List<List<View>> rows) {
+            if (view.getVisibility() != View.VISIBLE) return;
+            TvOrderedFocus.tree(rows, shortItems);
+            TvOrderedFocus.row(rows, shortMore);
+            TvOrderedFocus.tree(rows, longItems);
+            TvOrderedFocus.row(rows, longMore);
         }
 
         private void maybeLoad() {
@@ -384,15 +395,18 @@ final class TvDoubanExtras {
             if (items == null || items.isEmpty()) {
                 target.addView(a.text(items == null ? "暂时不可用，可点击更多重试" : "暂无评价",
                         13, MainActivity.MUTED));
+                rewire.run();
                 return;
             }
             for (int i = 0; i < Math.min(PREVIEW, items.size()); i++) {
-                TextView text = a.text(description(items.get(i), 160), 14, MainActivity.WHITE);
+                TextView text = readableReview(a, items.get(i), 160, 14,
+                        (target == shortItems ? "detail-short:" : "detail-long:") + i);
                 text.setMaxLines(5);
                 text.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 target.addView(text);
                 a.gap(target, 8);
             }
+            rewire.run();
         }
     }
 }

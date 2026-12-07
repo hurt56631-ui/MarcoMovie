@@ -434,14 +434,26 @@ final class TvFeaturedLists {
             v.setNextFocusRightId(cards.get(i == end ? i : i + 1).getId());
             if (i >= cols) v.setNextFocusUpId(cards.get(i - cols).getId());
             else if (above != null) v.setNextFocusUpId(above.getId());
-            if (i + cols < cards.size()) v.setNextFocusDownId(cards.get(i + cols).getId());
-            else if (footer.getChildCount() > 0) v.setNextFocusDownId(footer.getChildAt(0).getId());
+            int nextRow = i - col + cols;
+            if (nextRow < cards.size()) {
+                // Even from a rightmost column, visit the partial last row before pagination.
+                v.setNextFocusDownId(cards.get(Math.min(nextRow + col, cards.size() - 1)).getId());
+            } else if (footer.getChildCount() > 0) {
+                v.setNextFocusDownId(footer.getChildAt(Math.min(col, footer.getChildCount() - 1)).getId());
+            } else v.setNextFocusDownId(v.getId());
             if (a.homeDock != null && a.homeDock.tvLeft && col == 0) a.homeDock.leftEdge(v, false);
         }
         if (above != null && !cards.isEmpty()) above.setNextFocusDownId(cards.get(0).getId());
         else if (above != null && footer.getChildCount() > 0) above.setNextFocusDownId(footer.getChildAt(0).getId());
+        else if (above != null) above.setNextFocusDownId(above.getId());
         wireControls(a, footer, null, false);
-        if (!cards.isEmpty()) for (int i = 0; i < footer.getChildCount(); i++)
-            footer.getChildAt(i).setNextFocusUpId(cards.get(Math.max(0, cards.size() - cols)).getId());
+        for (int i = 0; i < footer.getChildCount(); i++) {
+            View item = footer.getChildAt(i);
+            item.setNextFocusDownId(item.getId());
+            if (!cards.isEmpty()) {
+                int lastRow = ((cards.size() - 1) / cols) * cols;
+                item.setNextFocusUpId(cards.get(Math.min(lastRow + i, cards.size() - 1)).getId());
+            } else if (above != null) item.setNextFocusUpId(above.getId());
+        }
     }
 }

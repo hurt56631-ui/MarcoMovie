@@ -251,6 +251,7 @@ final class TvDoubanDiscovery {
                     item.setNextFocusUpId(above.getChildAt(Math.min(i, above.getChildCount() - 1)).getId());
                 if (below != null)
                     item.setNextFocusDownId(below.getChildAt(Math.min(i, below.getChildCount() - 1)).getId());
+                else item.setNextFocusDownId(item.getId());
             }
         }
     }
