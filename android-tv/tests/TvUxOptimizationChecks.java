@@ -198,15 +198,25 @@ public final class TvUxOptimizationChecks {
         String[] navLabels = HomeDock.tvNavLabels();
         String[] navKeys = HomeDock.tvNavKeys();
         check(
-                navLabels.length == 9
-                        && navKeys.length == 9
-                        && "片源".equals(navLabels[1])
-                        && "nav-sources".equals(navKeys[1])
-                        && "历史".equals(navLabels[3])
-                        && "nav-history".equals(navKeys[3])
-                        && "nav-accounts".equals(navKeys[6]),
-                "HomeDock exposes 9 TV nav items including Sources and dedicated Watch History"
-                        + " entry");
+                Arrays.equals(navLabels, new String[] {
+                    "首页", "片库", "搜索", "历史", "直播", "我的", "网盘", "投屏", "设置"
+                })
+                        && Arrays.equals(navKeys, new String[] {
+                            "nav-home", "nav-library", "nav-search", "nav-history", "nav-live",
+                            "nav-favorites", "nav-accounts", "nav-cast", "nav-settings"
+                        }),
+                "HomeDock exposes the nine ordered destinations, with Library replacing Sources");
+        List<TvNavConfig.Module> navModules = TvNavConfig.defaultModules();
+        check(
+                TvNavConfig.keysOf(navModules).equals(Arrays.asList(navKeys))
+                        && navModules.get(1).iconKind == HomeDock.ICON_LIBRARY,
+                "Configurable navigation matches the TV dock and its Library icon");
+        List<TvNavConfig.Module> migratedNav = TvNavConfig.parseJson(
+                "{\"items\":[{\"key\":\"nav-home\"},{\"key\":\"nav-sources\"},"
+                        + "{\"key\":\"nav-lists\"},{\"key\":\"nav-search\"}]}");
+        check(
+                TvNavConfig.keysOf(migratedNav).equals(Arrays.asList(navKeys)),
+                "Legacy Sources and Lists migrate to the ordered Library navigation without duplicates");
 
         check(
                 MainActivity.isMenuShortPress(android.view.KeyEvent.ACTION_UP, false, 0)
