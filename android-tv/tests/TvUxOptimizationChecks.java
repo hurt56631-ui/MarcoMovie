@@ -33,6 +33,7 @@ public final class TvUxOptimizationChecks {
         testCastServiceHardeningAndDlnaClient();
         testDanmakuSanitizationAndParsing();
         testCuratedShelfComfortWindowAndScopedFocusFrame();
+        testThreeRowFullLibraryGeometry();
         testCrashHardeningMiniDetailsAndHudRedesign();
         testPlayerFocusHighlightSuppression();
         testTvSkipSingleDoubleTapAndCompactDialog();
@@ -60,6 +61,20 @@ public final class TvUxOptimizationChecks {
         testTv066FourFixes();
         testTv067RecentIssuesFixes();
         System.out.println("ALL PASS (" + checks + " TV UX optimization checks)");
+    }
+
+    private static void testThreeRowFullLibraryGeometry() {
+        for (int height : new int[] {450, 491, 540}) {
+            int cap = HomeScreen.fullLibraryPosterCapDp(height);
+            float width = height * 16f / 9f - 88f;
+            int columns = HomeScreen.fullLibraryColumns(width, cap, 5);
+            int poster = HomeScreen.fullLibraryCellPosterWidthDp(width, columns, cap);
+            check(poster > 0 && columns >= 5, "Full-library portrait grid remains readable");
+            check(3 * (Math.round(poster * 1.5f) + 54) <= height - 48,
+                    "Three complete full-library rows fit the TV height budget");
+            check(columns * (poster + 8) + (columns - 1) * 14 <= width,
+                    "Full-library cards fit horizontally without changing aspect ratio");
+        }
     }
 
     private static void testDialogAndQrSizing() {

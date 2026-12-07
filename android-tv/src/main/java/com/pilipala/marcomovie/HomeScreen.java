@@ -29,7 +29,8 @@ final class HomeScreen {
     static final float[] BOTTOM_FEATHER_ALPHAS = HeroBackdropStageView.BOTTOM_FEATHER_ALPHAS;
     final MainActivity a;
     Cms.Site site;
-    final int COLUMNS;
+    final int recommendationColumns;
+    int COLUMNS;
     final float navScale;
     long sourceSwitchSerial;
     HomeSourceSwitchAnchor pendingSwitchAnchor;
@@ -86,7 +87,7 @@ final class HomeScreen {
     HomeAmbient ambient;
     TextView status, source, filterToggle, more, earlier, allHistory;
     TextView libraryAction;
-    int ticket, request, posterWidth, gridEpoch;
+    int ticket, request, posterWidth, libraryPosterWidth, gridEpoch;
     Runnable pendingGrid;
     Runnable pendingTabSwitch;
 
@@ -145,12 +146,13 @@ final class HomeScreen {
         a = activity;
         site = selected;
         navScale = Prefs.clampNavScale(a.prefs.getInt(Prefs.NAV_SCALE_PERCENT, 100)) / 100f;
-        COLUMNS =
+        recommendationColumns =
                 TvLayoutPolicy.responsiveHomeColumns(
                         a.windowWidth() / a.getResources().getDisplayMetrics().density,
                         a.prefs.getInt(Prefs.HOME_COLUMNS, 5),
                         a.formFactor,
                         a.isPortrait());
+        COLUMNS = recommendationColumns;
     }
 
     // A single trailing callback for a burst, not a posted task or a tree walk for every frame.
@@ -289,7 +291,24 @@ final class HomeScreen {
         a.scroll.setBackground(null);
         float width = a.windowWidth() / a.getResources().getDisplayMetrics().density;
         int marginDp = bottomDock ? 36 : (leftPadDp + rightPadDp);
-        posterWidth = Math.max(48, (int) ((width - marginDp - (COLUMNS - 1) * 18) / COLUMNS) - 8);
+        // Preserve the existing recommendation shelf geometry; only the library grid is denser.
+        posterWidth =
+                Math.max(
+                        48,
+                        (int) ((width - marginDp - (recommendationColumns - 1) * 18)
+                                / recommendationColumns) - 8);
+        COLUMNS = recommendationColumns;
+        libraryPosterWidth = posterWidth;
+        if (compactLibraryGrid()) {
+            float density = a.getResources().getDisplayMetrics().density;
+            float libraryWidthDp = fullBleedTvHero
+                    ? (a.windowWidth() - tvContentLeftPadPx - tvContentRightPadPx) / density
+                    : width - marginDp;
+            int viewportHeightDp = Math.round(a.windowHeight() / density);
+            int posterCap = fullLibraryPosterCapDp(viewportHeightDp);
+            COLUMNS = fullLibraryColumns(libraryWidthDp, posterCap, recommendationColumns);
+            libraryPosterWidth = fullLibraryCellPosterWidthDp(libraryWidthDp, COLUMNS, posterCap);
+        }
         curatedHeroHeightPx = 0;
         heroBackdropStageHeightPx = 0;
         if (tvLeftDock && !fullBleedTvHero) {
@@ -4538,6 +4557,27 @@ final class HomeScreen {
         }
     }
 
+    private boolean compactLibraryGrid() {
+        return a.isTvDevice() && !a.isPortrait();
+    }
+
+    // Keep three complete rows within the full TV viewport, including titles, focus insets
+    // and row spacing. The original hero and recommended shelves do not use this budget.
+    static int fullLibraryPosterCapDp(int viewportHeightDp) {
+        int rowBudget = Math.max(0, viewportHeightDp - 48) / 3;
+        return Math.max(36, (int) ((rowBudget - 54) / 1.5f));
+    }
+
+    static int fullLibraryColumns(float widthDp, int posterCap, int originalColumns) {
+        int fitting = Math.round((widthDp + 14f) / (posterCap + 22f));
+        return Math.max(originalColumns, Math.min(16, Math.max(1, fitting)));
+    }
+
+    static int fullLibraryCellPosterWidthDp(float widthDp, int columns, int posterCap) {
+        int cell = (int) ((widthDp - (columns - 1) * 14) / Math.max(1, columns)) - 8;
+        return Math.max(1, Math.min(posterCap, cell));
+    }
+
     void appendCards(int start, int epoch, boolean restore) {
         pendingGrid = null;
         if (!active() || epoch != gridEpoch) return;
@@ -4551,7 +4591,7 @@ final class HomeScreen {
         long budgetNs = tvOffscreenInitial ? 4000000L : (start == 0 ? 12000000L : 5000000L);
         long batchStarted = System.nanoTime();
         for (int index = start; index < windowEnd() && index < start + batchCount; index++) {
-            int column = index % COLUMNS;
+            int column = (index - state.windowStart) % COLUMNS;
             LinearLayout row;
             List<View> focusRow;
             if (column == 0) {
@@ -4559,7 +4599,7 @@ final class HomeScreen {
                 row.setGravity(Gravity.TOP);
                 row.setClipChildren(false);
                 row.setClipToPadding(false);
-                row.setPadding(0, a.dp(6), 0, a.dp(22));
+                row.setPadding(0, a.dp(6), 0, a.dp(compactLibraryGrid() ? 10 : 22));
                 content.addView(row);
                 focusRow = new ArrayList<>();
                 rows.add(focusRow);
@@ -4605,8 +4645,8 @@ final class HomeScreen {
 
     View card(Cms.Video video, int index) {
         LinearLayout card = a.vertical();
-        int cardWPx = a.dp(posterWidth);
-        int cardHPx = a.dp(posterWidth * 1.5f);
+        int cardWPx = a.dp(libraryPosterWidth);
+        int cardHPx = Math.round(cardWPx * 1.5f);
         if (a.isTvDevice()) TvV17PosterCard.padHomePoster(a, card, cardWPx, cardHPx);
         else card.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
         card.setGravity(Gravity.CENTER_HORIZONTAL);
