@@ -30,8 +30,9 @@ import org.json.JSONObject;
  * Read-only Douban account tools. API routes informed by ForwardWidgets (Apache-2.0):
  * https://github.com/huangxd-/ForwardWidgets/blob/main/widgets/douban.js
  *
- * This is an optional import of the viewer's existing session, not an OAuth or password login.
- * No credential is exported to the plugin engine, browser, cloud-sync preferences or logs.
+ * Read-only account access uses the viewer's explicit consent in a Douban-owned webpage
+ * or an optional local session import. This is not an OAuth integration.
+ * No session is exported to the plugin engine, cloud-sync preferences or logs.
  */
 final class TvDoubanAccount {
     private static final String BASE = "https://m.douban.com/rexxar/api/v2/";
@@ -164,12 +165,13 @@ final class TvDoubanAccount {
         a.renderPage("豆瓣账户", "只读 · 本地配置");
         a.paragraph(store(a).contains(ACCOUNT)
                 ? "已保存本机配置。会话是否有效由豆瓣决定，未进行登录身份验证。"
-                : "未配置账户。填写用户 ID 可浏览公开的我看片单，导入本人会话可请求个性化推荐。");
+                : "未配置账户。可以在豆瓣官方网页登录，也可填写用户 ID 浏览公开片单。");
         LinearLayout settings = a.row();
-        TvFeaturedLists.addControl(a, settings, a.button("账户配置", "primary", () -> configure(a)));
+        TvFeaturedLists.addControl(a, settings, a.button("豆瓣网页登录", "primary", () -> TvDoubanWebLogin.open(a)));
+        TvFeaturedLists.addControl(a, settings, a.button("手动配置", "douban-manual", () -> configure(a)));
         TvFeaturedLists.addControl(a, settings, a.button("清除本机配置", "douban-clear", () ->
                 new AppDialog.Builder(a).setTitle("清除豆瓣本机配置？")
-                        .setMessage("仅清除本机保存的用户 ID 与会话，不修改豆瓣网站账户。")
+                        .setMessage("清除应用保存的用户 ID 与会话。网页登录状态请在豆瓣网页内退出，不修改网站账户。")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("清除", (d, w) -> clear(a)).show()));
         a.body.addView(settings);
@@ -235,6 +237,32 @@ final class TvDoubanAccount {
                 a.refresh();
             }
         });
+    }
+
+    /** Save only the session the user explicitly approved in our Douban WebView. */
+    static void acceptWebLogin(MainActivity a, String session) {
+        if (a.privateMode || !validSession(session) || session.isEmpty()) return;
+        MainActivity.Screen screen = a.current;
+        Context context = a.getApplicationContext();
+        try {
+            IO.execute(() -> {
+                try {
+                    // Do not carry the previous account's manual user ID into a new login.
+                    JSONObject data = new JSONObject();
+                    data.put("user_id", "");
+                    data.put("session", session);
+                    String encrypted = SecureStorage.encrypt(data.toString());
+                    if (encrypted.isEmpty()) throw new IllegalStateException("Encryption unavailable");
+                    store(context).edit().putString(ACCOUNT, encrypted)
+                            .putLong(REVISION, revision(context) + 1L).apply();
+                    saved(a, screen, "已保存网页登录会话，请在首页查看推荐");
+                } catch (Exception ignored) {
+                    saved(a, screen, "安全存储不可用，请重新登录或手动配置");
+                }
+            });
+        } catch (RejectedExecutionException busy) {
+            a.toast("请求繁忙，请稍后重试");
+        }
     }
 
     private static void save(MainActivity a, String user, String session) {

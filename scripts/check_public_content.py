@@ -164,6 +164,8 @@ EXPERIMENT_HOSTS = {
 CLOUD_SHARE_HOSTS = {
     # Read-only Douban film collection metadata, isolated to the related-works adapter.
     'android-tv/src/main/java/com/pilipala/marcomovie/TvDoubanRelated.java': {'frodo.douban.com'},
+    # User-initiated official HTTPS login, restricted to the Douban web origin.
+    'android-tv/src/main/java/com/pilipala/marcomovie/TvDoubanWebLogin.java': {'accounts.douban.com'},
     # Android TV's optional public episode metadata, official image host and attribution.
     'android-tv/src/main/java/com/pilipala/marcomovie/TvEpisodeMaze.java': {'api.tvmaze.com', 'static.tvmaze.com'},
     'android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java': {'www.tvmaze.com'},
