@@ -1,26 +1,115 @@
-name: Android CI
+name: Android TV Preview APK
 
 on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Source branch to build
+        type: choice
+        required: true
+        default: cinema-tv-layout
+        options:
+          - cinema-tv-layout
+          - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tv-preview-${{ inputs.source_ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-
+    name: Build Android TV test APK
     runs-on: ubuntu-latest
-
+    timeout-minutes: 45
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
-    - uses: actions/checkout@v4
-    - name: set up JDK 11
-      uses: actions/setup-java@v4
-      with:
-        java-version: '11'
-        distribution: 'temurin'
-        cache: gradle
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - name: Record source commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;35.0.0 ndk;28.2.13676358'
+      - name: Build and verify signed TV APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MARCOMOVIE_BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          python scripts/build_android_tv.py
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarcoMovie-Android-TV-Preview-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/*-android-tv.apk
+            dist/*-android-tv.apk.sha256
+            android-tv/build/build-validation.json
+            android-tv/build/apk-signature.txt
+            android-tv/build/apk-badging.txt
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x gradlew
-    - name: Build with Gradle
-      run: ./gradlew build
+  regression:
+    name: Check TV preview (not a release)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.3"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+      - name: Prepare pinned dependencies
+        id: deps
+        run: python scripts/prepare_js_test_dependencies.py
+      - name: TV core checks
+        if: steps.deps.outcome == 'success'
+        run: python android-tv/tests/run_checks.py
+      - name: TV UI regression checks
+        if: always() && steps.deps.outcome == 'success'
+        run: python android-tv/tests/run_tv_ux_optimization_checks.py
+      - name: Script proxy checks
+        if: always() && steps.deps.outcome == 'success'
+        run: python android-tv/tests/run_script_proxy_checks.py
+      - name: Java formatting
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import subprocess
+          from scripts.format_java import VERSION, JAR, formatter
+          JAR.parent.mkdir(parents=True, exist_ok=True)
+          if not JAR.exists():
+              subprocess.run(['gh', 'release', 'download', 'v' + VERSION,
+                              '--repo', 'google/google-java-format',
+                              '--pattern', JAR.name, '--dir', str(JAR.parent)],
+                             check=True, timeout=180)
+          formatter()
+          PY
+          python scripts/format_java.py --check
