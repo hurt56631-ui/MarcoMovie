@@ -2903,7 +2903,8 @@ final class SourcePicker {
                                         .append('|');
                             }
                             sig.append(hasBatch ? "B1" : "B0");
-                            sig.append(tv && !a.privateMode ? "D1" : "D0");
+                            boolean showDouban = tv && !a.privateMode && a.current != null && a.current.home;
+                            sig.append(showDouban ? "D1" : "D0");
                             String nextSig = sig.toString();
                             boolean rebuiltPills = !nextSig.equals(lastGroupSig);
                             if (rebuiltPills) {
@@ -2913,7 +2914,7 @@ final class SourcePicker {
                                 groupPillSprings.clear();
                                 // Built-in discovery is a chooser entry, never a playback plugin
                                 // or a persisted subscription/selected-site override.
-                                if (tv && !a.privateMode) {
+                                if (showDouban) {
                                     Button douban = createLightweightPillButton(
                                             a, "豆瓣", "source-douban", 12.5f, false, 12, 5, 32);
                                     douban.setId(View.generateViewId());
@@ -2923,6 +2924,7 @@ final class SourcePicker {
                                             (v, focused) -> applyGroupPillVisual(douban, false, focused));
                                     douban.setOnClickListener(v -> {
                                         handingOff = true;
+                                        a.activePickerOrigin = null;
                                         dialog.dismiss();
                                         TvDoubanDiscovery.open(a);
                                     });
@@ -4038,12 +4040,15 @@ final class SourcePicker {
                         site.key,
                         origin.fromRetainedHome,
                         a.current != null && a.current.home);
-        if (action == HomeSourceSwitchAnchor.ACTION_DISMISS_ONLY) {
+        boolean browsingDouban = a.current != null && a.current.home
+                && "library".equals(a.current.tvHomeSection) && a.current.tvLibraryDouban
+                && !a.privateMode;
+        if (action == HomeSourceSwitchAnchor.ACTION_DISMISS_ONLY && !browsingDouban) {
             dialog.dismiss();
             return;
         }
         invalidatePickerCache();
-        if (action == HomeSourceSwitchAnchor.ACTION_SETTINGS_COMMIT_STAY) {
+        if (action == HomeSourceSwitchAnchor.ACTION_SETTINGS_COMMIT_STAY && !browsingDouban) {
             saveSelectedSiteOnly(a, site.key);
             if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
             dialog.dismiss();
@@ -4085,6 +4090,8 @@ final class SourcePicker {
         dialog.dismiss();
         MainActivity.Screen home = new MainActivity.Screen(a::home);
         home.explicitlySelectedHomeSite = site.key;
+        home.tvLibraryDouban = false;
+        if (a.current != null) home.tvDoubanQuery = a.current.tvDoubanQuery;
         if (a.isTvDevice() && a.homeDock != null && a.homeDock.hasModule("nav-library")) {
             home.tvHomeSection = "library";
             if (a.current != null && a.current.home) {

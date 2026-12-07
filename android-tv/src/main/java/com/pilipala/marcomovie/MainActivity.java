@@ -735,6 +735,9 @@ public final class MainActivity extends Activity {
         Screen tvHomeReturn;
         String tvListCategory = "all";
         int tvListPage;
+        // Browsing provider is independent from the selected playback source.
+        boolean tvLibraryDouban = true;
+        TvDoubanDiscovery.Query tvDoubanQuery;
         HomeScreen.State tvLibraryState;
         String tvLibraryFocus;
         int tvLibraryScroll;
@@ -3656,6 +3659,8 @@ public final class MainActivity extends Activity {
         Screen previous = current;
         if ("home".equals(section) && previous.tvHomeReturn != null) {
             Screen saved = previous.tvHomeReturn;
+            saved.tvLibraryDouban = previous.tvLibraryDouban;
+            saved.tvDoubanQuery = previous.tvDoubanQuery;
             saved.tvLibraryState = previous.homeState;
             saved.tvLibraryFocus = previous.focus;
             saved.tvLibraryScroll = previous.scroll;
@@ -3667,6 +3672,8 @@ public final class MainActivity extends Activity {
         }
         Screen next = new Screen(this::home);
         next.tvHomeSection = section;
+        next.tvLibraryDouban = previous.tvLibraryDouban;
+        next.tvDoubanQuery = previous.tvDoubanQuery;
         next.tvListCategory = previous.tvListCategory;
         next.tvListPage = previous.tvListPage;
         if ("library".equals(previous.tvHomeSection)) {
@@ -3694,6 +3701,11 @@ public final class MainActivity extends Activity {
             return;
         }
         PlaybackControls.resetTvSessionSpeed();
+        if (current != null && "library".equals(current.tvHomeSection)
+                && current.tvLibraryDouban && !privateMode) {
+            TvDoubanDiscovery.showLibrary(this);
+            return;
+        }
         Cms.Site selected = null;
         String selectedKey = prefs.getString(Prefs.SELECTED_SITE, "");
         if (config != null)

@@ -3,6 +3,8 @@ package com.pilipala.marcomovie;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
+import android.view.Gravity;
 import android.widget.TextView;
 import java.net.URLEncoder;
 import java.util.ArrayList;
@@ -49,21 +51,27 @@ final class TvDoubanDiscovery {
         {"8分以上", "8,10"}, {"9分以上", "9,10"}
     };
 
+    private static final String[][] SORTS = {
+        {"近期热门", "U"}, {"标记最多", "T"}, {"最新上映", "R"}, {"评分最高", "S"}
+    };
+
     static final class Query {
-        int type, genre, area, year, score, page;
+        int type, genre, area, year, score, sort, page;
+        boolean expanded;
         Future<?> request;
         String url() {
-            return "https://movie.douban.com/j/new_search_subjects?sort=U&range="
+            return "https://movie.douban.com/j/new_search_subjects?sort=" + SORTS[sort][1] + "&range="
                     + encode(SCORES[score][1]) + "&tags=" + encode(TYPES[type][1])
                     + "&start=" + (Math.max(0, page) * PAGE_SIZE)
                     + "&genres=" + encode(GENRES[genre][1]) + "&countries=" + encode(AREAS[area][1])
                     + "&year_range=" + encode(YEARS[year][1]);
         }
         String webSimpleUrl() {
-            if (area != 0 || year != 0 || score != 0 || type > 1) return "";
+            if (area != 0 || year != 0 || score != 0 || type > 1 || sort == 1) return "";
             return "https://movie.douban.com/j/search_subjects?type=" + (type == 0 ? "movie" : "tv")
                     + "&tag=" + encode(genre == 0 ? "热门" : GENRES[genre][1])
-                    + "&sort=recommend&page_limit=" + PAGE_SIZE + "&page_start=" + (page * PAGE_SIZE);
+                    + "&sort=" + (sort == 2 ? "time" : sort == 3 ? "rank" : "recommend")
+                    + "&page_limit=" + PAGE_SIZE + "&page_start=" + (page * PAGE_SIZE);
         }
     }
 
@@ -91,8 +99,23 @@ final class TvDoubanDiscovery {
 
     static void open(MainActivity a) {
         if (a.privateMode) return;
-        Query query = new Query();
-        a.open(new MainActivity.Screen(() -> show(a, query)), true);
+        if (a.current == null || !a.current.home) return;
+        MainActivity.Screen previous = a.current;
+        if ("library".equals(previous.tvHomeSection) && previous.tvLibraryDouban) return;
+        MainActivity.Screen next = new MainActivity.Screen(a::home);
+        next.tvHomeSection = "library";
+        next.tvLibraryDouban = true;
+        next.tvDoubanQuery = previous.tvDoubanQuery;
+        next.tvHomeReturn = "library".equals(previous.tvHomeSection)
+                ? previous.tvHomeReturn : previous;
+        next.focus = "source-switcher";
+        a.open(next, false);
+    }
+
+    static void showLibrary(MainActivity a) {
+        if (a.current == null || a.privateMode) return;
+        if (a.current.tvDoubanQuery == null) a.current.tvDoubanQuery = new Query();
+        show(a, a.current.tvDoubanQuery);
     }
 
     private static String encode(String value) {
@@ -145,16 +168,47 @@ final class TvDoubanDiscovery {
 
     private interface Pick { void apply(int value); }
 
-    private static void select(MainActivity a, LinearLayout bar, String key, String title,
-            String[][] choices, int selected, Pick apply) {
-        Button button = a.button(choices[selected][0], key, () -> {
-            String[] names = new String[choices.length];
-            for (int i = 0; i < choices.length; i++) names[i] = choices[i][0];
-            new AppDialog.Builder(a).setTitle(title).setItems(names, (dialog, which) -> {
-                if (which >= 0 && which < choices.length && which != selected) apply.apply(which);
-            }).show();
-        });
-        TvFeaturedLists.addControl(a, bar, button);
+    private static LinearLayout chips(MainActivity a, LinearLayout parent, String key,
+            String label, String[][] choices, int selected, Pick apply) {
+        LinearLayout line = a.row();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        if (!label.isEmpty()) {
+            TextView title = a.text(label, 13, MainActivity.MUTED);
+            line.addView(title, new LinearLayout.LayoutParams(a.dp(54), -2));
+        }
+        HorizontalScrollView scroll = new HorizontalScrollView(a);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFocusable(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout row = a.row();
+        scroll.addView(row, new HorizontalScrollView.LayoutParams(-2, -2));
+        line.addView(scroll, new LinearLayout.LayoutParams(0, -2, 1f));
+        for (int i = 0; i < choices.length; i++) {
+            final int value = i;
+            Button button = a.button((i == selected ? "✓ " : "") + choices[i][0],
+                    key + ":" + i, () -> { if (value != selected) apply.apply(value); });
+            button.setTextSize(13f);
+            TvFeaturedLists.addControl(a, row, button);
+        }
+        parent.addView(line);
+        return row;
+    }
+
+    private static void wireRows(MainActivity a, List<LinearLayout> rows) {
+        for (int r = 0; r < rows.size(); r++) {
+            LinearLayout row = rows.get(r);
+            LinearLayout above = r == 0 ? null : rows.get(r - 1);
+            LinearLayout below = r + 1 < rows.size() ? rows.get(r + 1) : null;
+            TvFeaturedLists.wireControls(a, row,
+                    below == null ? null : below.getChildAt(0), r == 0);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View item = row.getChildAt(i);
+                if (above != null)
+                    item.setNextFocusUpId(above.getChildAt(Math.min(i, above.getChildCount() - 1)).getId());
+                if (below != null)
+                    item.setNextFocusDownId(below.getChildAt(Math.min(i, below.getChildCount() - 1)).getId());
+            }
+        }
     }
 
     private static void reload(MainActivity a, MainActivity.Screen screen, Query query, int page, String focus) {
@@ -167,7 +221,7 @@ final class TvDoubanDiscovery {
     }
 
     private static void show(MainActivity a, Query query) {
-        a.renderPage("豆瓣选影", "按喜好筛选 · 进入详情页后查询片源");
+        a.renderPage("", "", true);
         MainActivity.Screen screen = a.current;
         final int ticket = a.generation;
         final int page = query.page;
@@ -175,34 +229,51 @@ final class TvDoubanDiscovery {
         final String url = query.url(), fallback = query.webSimpleUrl();
         if (query.request != null) query.request.cancel(true);
 
-        LinearLayout first = a.row(), second = a.row();
-        select(a, first, "primary", "影视类型", TYPES, query.type, i -> {
-            query.type = i; reload(a, screen, query, 0, "primary");
-        });
-        select(a, first, "db-genre", "类型", GENRES, query.genre, i -> {
-            query.genre = i; reload(a, screen, query, 0, "db-genre");
-        });
-        select(a, first, "db-area", "地区", AREAS, query.area, i -> {
-            query.area = i; reload(a, screen, query, 0, "db-area");
-        });
-        select(a, second, "db-year", "年代", YEARS, query.year, i -> {
-            query.year = i; reload(a, screen, query, 0, "db-year");
-        });
-        select(a, second, "db-score", "评分", SCORES, query.score, i -> {
-            query.score = i; reload(a, screen, query, 0, "db-score");
-        });
-        TvFeaturedLists.addControl(a, second, a.button("重置筛选", "db-reset", () -> {
-            query.type = query.genre = query.area = query.year = query.score = 0;
-            reload(a, screen, query, 0, "primary");
+        List<LinearLayout> rows = new ArrayList<>();
+        LinearLayout header = a.row();
+        TextView title = a.text("片库", 22, MainActivity.WHITE);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        // The label itself is deliberately not a focus target.
+        a.body.addView(title);
+        TvFeaturedLists.addControl(a, header, a.button("豆瓣  ▾", "source-switcher", a::chooseSources));
+        int selectedCount = (query.genre == 0 ? 0 : 1) + (query.area == 0 ? 0 : 1)
+                + (query.year == 0 ? 0 : 1) + (query.score == 0 ? 0 : 1);
+        TvFeaturedLists.addControl(a, header, a.button(
+                (query.expanded ? "收起筛选" : "筛选") + (selectedCount == 0 ? "" : " · " + selectedCount),
+                "db-filter-toggle", () -> {
+                    query.expanded = !query.expanded;
+                    reload(a, screen, query, page, "db-filter-toggle");
+                }));
+        a.body.addView(header);
+        rows.add(header);
+        rows.add(chips(a, a.body, "db-type", "", TYPES, query.type, i -> {
+            query.type = i; reload(a, screen, query, 0, "db-type:" + i);
         }));
-        a.body.addView(first);
-        a.body.addView(second);
-        TvFeaturedLists.wireControls(a, first, second.getChildAt(0), false);
-        TvFeaturedLists.wireControls(a, second, null, false);
-        for (int i = 0; i < 3; i++) {
-            first.getChildAt(i).setNextFocusDownId(second.getChildAt(i).getId());
-            second.getChildAt(i).setNextFocusUpId(first.getChildAt(i).getId());
+        rows.add(chips(a, a.body, "db-sort", "排序", SORTS, query.sort, i -> {
+            query.sort = i; reload(a, screen, query, 0, "db-sort:" + i);
+        }));
+        if (query.expanded) {
+            rows.add(chips(a, a.body, "db-genre", "类型", GENRES, query.genre, i -> {
+                query.genre = i; reload(a, screen, query, 0, "db-genre:" + i);
+            }));
+            rows.add(chips(a, a.body, "db-area", "地区", AREAS, query.area, i -> {
+                query.area = i; reload(a, screen, query, 0, "db-area:" + i);
+            }));
+            rows.add(chips(a, a.body, "db-year", "年代", YEARS, query.year, i -> {
+                query.year = i; reload(a, screen, query, 0, "db-year:" + i);
+            }));
+            LinearLayout scoreRow = chips(a, a.body, "db-score", "评分", SCORES, query.score, i -> {
+                query.score = i; reload(a, screen, query, 0, "db-score:" + i);
+            });
+            TvFeaturedLists.addControl(a, scoreRow, a.button("清空筛选", "db-reset", () -> {
+                query.genre = query.area = query.year = query.score = 0;
+                reload(a, screen, query, 0, "db-reset");
+            }));
+            rows.add(scoreRow);
         }
+        wireRows(a, rows);
+        final LinearLayout last = rows.get(rows.size() - 1);
+        if (screen.focus == null) screen.focus = "source-switcher";
         a.gap(a.body, 10);
         TextView status = a.text("正在获取豆瓣影视…", 14, MainActivity.MUTED);
         a.body.addView(status);
@@ -219,17 +290,17 @@ final class TvDoubanDiscovery {
                         : "第 " + (page + 1) + " 页");
                 LinearLayout pages = a.row();
                 if (page > 0) TvFeaturedLists.addControl(a, pages,
-                        a.button("上一页", "db-prev", () -> reload(a, screen, query, page - 1, "primary")));
+                        a.button("上一页", "db-prev", () -> reload(a, screen, query, page - 1, "source-switcher")));
                 if (result.received >= PAGE_SIZE) TvFeaturedLists.addControl(a, pages,
-                        a.button("下一页", "db-next", () -> reload(a, screen, query, page + 1, "primary")));
+                        a.button("下一页", "db-next", () -> reload(a, screen, query, page + 1, "source-switcher")));
                 if (!result.available) TvFeaturedLists.addControl(a, pages,
-                        a.button("重试", "db-retry", () -> reload(a, screen, query, page, "primary")));
-                View anchor = second.getChildAt(0);
+                        a.button("重试", "db-retry", () -> reload(a, screen, query, page, "source-switcher")));
+                View anchor = last.getChildAt(0);
                 TvFeaturedLists.renderFilms(a, results, result.items, anchor, pages);
-                for (int i = 1; i < second.getChildCount(); i++)
-                    second.getChildAt(i).setNextFocusDownId(anchor.getNextFocusDownId());
+                for (int i = 1; i < last.getChildCount(); i++)
+                    last.getChildAt(i).setNextFocusDownId(anchor.getNextFocusDownId());
                 if (result.items.isEmpty() && pages.getChildCount() > 0)
-                    TvFeaturedLists.wireControls(a, second, pages.getChildAt(0), false);
+                    TvFeaturedLists.wireControls(a, last, pages.getChildAt(0), false);
                 View focused = a.getCurrentFocus();
                 if (focused == null || !focused.isShown()) a.restore(screen);
             });
