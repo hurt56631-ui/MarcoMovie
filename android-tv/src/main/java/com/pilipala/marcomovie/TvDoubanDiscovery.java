@@ -21,6 +21,8 @@ import org.json.JSONObject;
  * Only clicking a movie enters TvDetailHost and resolves playable sources. */
 final class TvDoubanDiscovery {
     private static final int PAGE_SIZE = 20;
+    // This layout is not a RecyclerView. Keep at most 60 poster cards attached.
+    private static final int MAX_AUTO_PAGES = 3;
     private static final long CACHE_TTL = 15 * 60 * 1000L;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "tv-douban-discovery");
@@ -59,7 +61,19 @@ final class TvDoubanDiscovery {
         int type, genre, area, year, score, sort, page;
         boolean expanded;
         Future<?> request;
-        String url() {
+        int loadedPages;
+        boolean end;
+        final List<Cms.Video> retained = new ArrayList<>();
+
+        void resetPages(int firstPage) {
+            page = Math.max(0, firstPage);
+            loadedPages = 0;
+            end = false;
+            retained.clear();
+        }
+
+        String url() { return url(page); }
+        String url(int requestedPage) {
             // Mobile-web recommendation contract: category object + tags + server-side sort.
             // Keep all selected conditions, and request a fixed-size page.
             String form = type == 0 ? "" : type == 2 ? "综艺" : "电视剧";
@@ -85,17 +99,18 @@ final class TvDoubanDiscovery {
                 joined.append(tag);
             }
             return "https://m.douban.com/rexxar/api/v2/" + (type == 0 ? "movie" : "tv")
-                    + "/recommend?refresh=0&start=" + (Math.max(0, page) * PAGE_SIZE)
+                    + "/recommend?refresh=0&start=" + (Math.max(0, requestedPage) * PAGE_SIZE)
                     + "&count=" + PAGE_SIZE + "&selected_categories=" + encode(categories.toString())
                     + "&uncollect=false&score_range=" + encode(SCORES[score][1])
                     + "&tags=" + encode(joined.toString()) + "&sort=" + SORTS[sort][1];
         }
-        String webSimpleUrl() {
+        String webSimpleUrl() { return webSimpleUrl(page); }
+        String webSimpleUrl(int requestedPage) {
             if (area != 0 || year != 0 || score != 0 || type > 1 || sort == 1) return "";
             return "https://movie.douban.com/j/search_subjects?type=" + (type == 0 ? "movie" : "tv")
                     + "&tag=" + encode(genre == 0 ? "热门" : GENRES[genre][1])
                     + "&sort=" + (sort == 2 ? "time" : sort == 3 ? "rank" : "recommend")
-                    + "&page_limit=" + PAGE_SIZE + "&page_start=" + (page * PAGE_SIZE);
+                    + "&page_limit=" + PAGE_SIZE + "&page_start=" + (requestedPage * PAGE_SIZE);
         }
     }
 
@@ -265,7 +280,7 @@ final class TvDoubanDiscovery {
 
     private static void reload(MainActivity a, MainActivity.Screen screen, Query query, int page, String focus) {
         if (a.current != screen) return;
-        query.page = Math.max(0, page);
+        query.resetPages(page);
         screen.scroll = 0;
         screen.focus = focus;
         screen.render.run();
@@ -277,8 +292,6 @@ final class TvDoubanDiscovery {
         MainActivity.Screen screen = a.current;
         final int ticket = a.generation;
         final int page = query.page;
-        final boolean movie = query.type == 0;
-        final String url = query.url(), fallback = query.webSimpleUrl();
         if (query.request != null) query.request.cancel(true);
 
         List<LinearLayout> rows = new ArrayList<>();
@@ -331,31 +344,152 @@ final class TvDoubanDiscovery {
         a.body.addView(status);
         LinearLayout results = a.vertical();
         a.body.addView(results);
-        query.request = IO.submit(() -> {
-            if (Thread.currentThread().isInterrupted()) return;
-            Result result = load(url, fallback, movie);
-            if (Thread.currentThread().isInterrupted()) return;
-            a.ui.post(() -> {
-                if (!TvFeaturedLists.active(a, screen, ticket, results)) return;
-                status.setText(!result.available ? "豆瓣暂时不可访问，请重试。"
-                        : result.items.isEmpty() ? "没有符合条件的影片，请调整筛选。"
-                        : "第 " + (page + 1) + " 页");
-                LinearLayout pages = a.row();
-                if (page > 0) TvFeaturedLists.addControl(a, pages,
-                        a.button("上一页", "db-prev", () -> reload(a, screen, query, page - 1, "source-switcher")));
-                if (result.received >= PAGE_SIZE) TvFeaturedLists.addControl(a, pages,
-                        a.button("下一页", "db-next", () -> reload(a, screen, query, page + 1, "source-switcher")));
-                if (!result.available) TvFeaturedLists.addControl(a, pages,
-                        a.button("重试", "db-retry", () -> reload(a, screen, query, page, "source-switcher")));
-                View anchor = last.getChildAt(0);
-                TvFeaturedLists.renderFilms(a, results, result.items, anchor, pages);
-                for (int i = 1; i < last.getChildCount(); i++)
-                    last.getChildAt(i).setNextFocusDownId(anchor.getNextFocusDownId());
-                if (result.items.isEmpty() && pages.getChildCount() > 0)
-                    TvFeaturedLists.wireControls(a, last, pages.getChildAt(0), false);
-                View focused = a.getCurrentFocus();
-                if (focused == null || !focused.isShown()) a.restore(screen);
+        new DiscoveryPager(a, screen, ticket, query, last, status, results).start();
+    }
+
+    /** Per-screen paging controller. Focus changes append a bounded batch without a page rebuild. */
+    private static final class DiscoveryPager {
+        final MainActivity a;
+        final MainActivity.Screen screen;
+        final int ticket;
+        final Query query;
+        final LinearLayout last, results;
+        final TextView status;
+        final Button previous, next;
+        final TvFeaturedLists.FilmGrid grid;
+        final android.widget.ScrollView viewport;
+        final long startedAt = android.os.SystemClock.uptimeMillis();
+        android.view.ViewTreeObserver observer;
+        Future<?> job;
+        boolean loading, failed;
+        final android.view.ViewTreeObserver.OnScrollChangedListener scrollListener = this::nearBottom;
+
+        DiscoveryPager(MainActivity a, MainActivity.Screen screen, int ticket, Query query,
+                LinearLayout last, TextView status, LinearLayout results) {
+            this.a = a;
+            this.screen = screen;
+            this.ticket = ticket;
+            this.query = query;
+            this.last = last;
+            this.status = status;
+            this.results = results;
+            this.viewport = a.scroll;
+            LinearLayout footer = a.row();
+            previous = a.button("上一组", "db-prev",
+                    () -> reload(a, screen, query, Math.max(0, query.page - MAX_AUTO_PAGES), "source-switcher"));
+            next = a.button("加载更多", "db-next", this::activateNext);
+            TvFeaturedLists.addControl(a, footer, previous);
+            TvFeaturedLists.addControl(a, footer, next);
+            previous.setVisibility(query.page > 0 ? View.VISIBLE : View.GONE);
+            grid = new TvFeaturedLists.FilmGrid(a, results, last.getChildAt(0), footer);
+            grid.nearEnd = this::maybeAuto;
+            results.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { observe(); }
+                @Override public void onViewDetachedFromWindow(View v) {
+                    if (observer != null && observer.isAlive())
+                        observer.removeOnScrollChangedListener(scrollListener);
+                    observer = null;
+                    if (job != null) job.cancel(true);
+                    if (query.request == job) query.request = null;
+                }
             });
-        });
+        }
+
+        void start() {
+            observe();
+            if (query.loadedPages > 0) {
+                grid.append(query.retained);
+                refresh();
+            } else requestNext();
+        }
+
+        private void observe() {
+            if (observer != null || !results.isAttachedToWindow()) return;
+            observer = viewport.getViewTreeObserver();
+            if (observer.isAlive()) observer.addOnScrollChangedListener(scrollListener);
+        }
+
+        private boolean active() {
+            return TvFeaturedLists.active(a, screen, ticket, results);
+        }
+
+        private void nearBottom() {
+            if (viewport.getScrollY() <= 0 || !next.isShown()) return;
+            android.graphics.Rect visible = new android.graphics.Rect();
+            if (next.getGlobalVisibleRect(visible)) maybeAuto();
+        }
+
+        private void maybeAuto() {
+            if (!active() || loading || failed || query.end || query.loadedPages >= MAX_AUTO_PAGES) return;
+            requestNext();
+        }
+
+        private void activateNext() {
+            if (loading || query.end) return;
+            if (query.loadedPages >= MAX_AUTO_PAGES) {
+                reload(a, screen, query, query.page + query.loadedPages, "source-switcher");
+            } else requestNext();
+        }
+
+        private void refresh() {
+            boolean finished = query.end;
+            if (finished && next.hasFocus() && !grid.cards.isEmpty())
+                grid.cards.get(grid.cards.size() - 1).requestFocus();
+            next.setVisibility(finished ? View.GONE : View.VISIBLE);
+            next.setText(loading ? "正在加载…" : failed ? "重试"
+                    : query.loadedPages >= MAX_AUTO_PAGES ? "下一组" : "加载更多");
+            grid.rewire();
+            View anchor = last.getChildAt(0);
+            for (int i = 1; i < last.getChildCount(); i++)
+                last.getChildAt(i).setNextFocusDownId(anchor.getNextFocusDownId());
+            status.setText(loading ? (grid.cards.isEmpty() ? "正在获取豆瓣影视…" : "正在加载更多影片…")
+                    : failed ? "豆瓣暂时不可访问，可重试。"
+                    : grid.cards.isEmpty() ? "没有符合条件的影片，请调整筛选。"
+                    : "已加载 " + grid.cards.size() + " 部" + (finished ? " · 已到底" : ""));
+        }
+
+        private void requestNext() {
+            if (loading || query.end || query.loadedPages >= MAX_AUTO_PAGES) return;
+            loading = true;
+            failed = false;
+            refresh();
+            final int requestedPage = query.page + query.loadedPages;
+            final boolean movie = query.type == 0;
+            final String url = query.url(requestedPage), fallback = query.webSimpleUrl(requestedPage);
+            job = IO.submit(() -> {
+                if (Thread.currentThread().isInterrupted()) return;
+                Result result = load(url, fallback, movie);
+                if (Thread.currentThread().isInterrupted()) return;
+                a.ui.post(() -> {
+                    if (!active()) return;
+                    loading = false;
+                    if (!result.available) {
+                        failed = true;
+                        refresh();
+                        return;
+                    }
+                    int oldCount = grid.cards.size();
+                    boolean atFooter = next.hasFocus();
+                    List<Cms.Video> added = grid.append(result.items);
+                    query.retained.addAll(added);
+                    query.loadedPages++;
+                    // Stop repeated pages, short pages and empty pages.
+                    query.end = result.received < PAGE_SIZE || added.isEmpty();
+                    refresh();
+                    if (atFooter && grid.cards.size() > oldCount) {
+                        // The user reached the boundary before the reply; enter the new row, not its end.
+                        grid.cards.get(oldCount).requestFocus();
+                    } else {
+                        View focused = a.getCurrentFocus();
+                        if (focused == null || !focused.isShown()
+                                || (query.loadedPages == 1 && focused == a.autoFocus
+                                    && a.lastUserInteractionUptimeMs <= startedAt
+                                    && screen.focus != null
+                                    && results.findViewWithTag(screen.focus) != null)) a.restore(screen);
+                    }
+                });
+            });
+            query.request = job;
+        }
     }
 }

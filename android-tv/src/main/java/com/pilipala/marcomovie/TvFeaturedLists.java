@@ -355,12 +355,70 @@ final class TvFeaturedLists {
 
     static void renderFilms(MainActivity a, LinearLayout parent, List<Cms.Video> items,
             View above, LinearLayout pages) {
-        float density = a.getResources().getDisplayMetrics().density;
-        int cols = Math.max(4, Math.min(8, (int)(a.windowWidth() / density / 132)));
-        int w = Math.max(a.dp(64), (a.windowWidth() - parent.getPaddingLeft() - parent.getPaddingRight() - a.dp(120)) / cols - a.dp(12));
-        int h = Math.max(a.dp(92), Math.min(a.dp(190), Math.round(w * 1.46f)));
-        List<View> cards = new ArrayList<>();
-        for (Cms.Video item : items) {
+        FilmGrid grid = new FilmGrid(a, parent, above, pages);
+        grid.append(items);
+    }
+
+    /** Appends only new cards, never detaching a previously focused card. */
+    static final class FilmGrid {
+        final MainActivity a;
+        final LinearLayout parent, pages;
+        final View above;
+        final int cols, w, h;
+        final List<View> cards = new ArrayList<>();
+        final List<LinearLayout> rows = new ArrayList<>();
+        final java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        Runnable nearEnd;
+
+        FilmGrid(MainActivity a, LinearLayout parent, View above, LinearLayout pages) {
+            this.a = a;
+            this.parent = parent;
+            this.above = above;
+            this.pages = pages;
+            float density = a.getResources().getDisplayMetrics().density;
+            cols = Math.max(4, Math.min(8, (int)(a.windowWidth() / density / 132)));
+            w = Math.max(a.dp(64), (a.windowWidth() - parent.getPaddingLeft()
+                    - parent.getPaddingRight() - a.dp(120)) / cols - a.dp(12));
+            h = Math.max(a.dp(92), Math.min(a.dp(190), Math.round(w * 1.46f)));
+            parent.addView(pages);
+        }
+
+        List<Cms.Video> append(List<Cms.Video> items) {
+            List<Cms.Video> added = new ArrayList<>();
+            for (Cms.Video item : items) {
+                if (item == null) continue;
+                String key = item.doubanId == null || item.doubanId.isEmpty()
+                        ? item.id : item.doubanId;
+                if (key == null || key.isEmpty() || !ids.add(key)) continue;
+                int index = cards.size(), col = index % cols;
+                if (col == 0) {
+                    LinearLayout row = a.row();
+                    row.setClipChildren(false);
+                    row.setClipToPadding(false);
+                    for (int i = 0; i < cols; i++) row.addView(new View(a), cell());
+                    parent.addView(row, parent.indexOfChild(pages));
+                    parent.addView(new View(a), parent.indexOfChild(pages),
+                            new LinearLayout.LayoutParams(-1, a.dp(10)));
+                    rows.add(row);
+                }
+                LinearLayout row = rows.get(index / cols);
+                View card = createCard(item, index);
+                cards.add(card);
+                row.removeViewAt(col);
+                row.addView(card, col, cell());
+                added.add(item);
+            }
+            rewire();
+            return added;
+        }
+
+        private LinearLayout.LayoutParams cell() {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.rightMargin = a.dp(8);
+            return lp;
+        }
+
+        private View createCard(Cms.Video item, int index) {
             LinearLayout card = a.vertical();
             card.setId(View.generateViewId());
             card.setTag(cards.isEmpty() && above == null ? "primary" : "user-video:" + item.doubanId);
@@ -383,14 +441,19 @@ final class TvFeaturedLists {
             title.setPadding(a.dp(2), a.dp(6), a.dp(2), 0);
             card.addView(title);
             TvV17PosterCard.focus(a, card, title, false);
-            card.setOnFocusChangeListener((v, focused) -> TvV17PosterCard.focus(a, card, title, focused));
+            card.setOnFocusChangeListener((v, focused) -> {
+                TvV17PosterCard.focus(a, card, title, focused);
+                if (focused && nearEnd != null && index >= Math.max(0, cards.size() - 2 * cols))
+                    parent.post(nearEnd);
+            });
             card.setOnClickListener(v -> TvEpisodeFirstPaint.fromClick(() -> TvDetailHost.openCurated(a, item)));
             if (item.poster != null && !item.poster.isEmpty()) a.poster(item.poster, art);
-            cards.add(card);
+            return card;
         }
-        appendRows(a, parent, cards, cols);
-        parent.addView(pages);
-        wireGrid(a, cards, cols, above, pages);
+
+        void rewire() {
+            wireGrid(a, cards, cols, above, pages);
+        }
     }
 
     private static void appendRows(MainActivity a, LinearLayout parent, List<View> cards, int cols) {
@@ -427,6 +490,11 @@ final class TvFeaturedLists {
     }
 
     private static void wireGrid(MainActivity a, List<View> cards, int cols, View above, LinearLayout footer) {
+        List<View> controls = new ArrayList<>();
+        for (int i = 0; i < footer.getChildCount(); i++) {
+            View control = footer.getChildAt(i);
+            if (TvOrderedFocus.eligible(control)) controls.add(control);
+        }
         for (int i = 0; i < cards.size(); i++) {
             View v = cards.get(i);
             int col = i % cols, end = Math.min(cards.size() - 1, i - col + cols - 1);
@@ -438,17 +506,18 @@ final class TvFeaturedLists {
             if (nextRow < cards.size()) {
                 // Even from a rightmost column, visit the partial last row before pagination.
                 v.setNextFocusDownId(cards.get(Math.min(nextRow + col, cards.size() - 1)).getId());
-            } else if (footer.getChildCount() > 0) {
-                v.setNextFocusDownId(footer.getChildAt(Math.min(col, footer.getChildCount() - 1)).getId());
+            } else if (!controls.isEmpty()) {
+                v.setNextFocusDownId(controls.get(Math.min(col, controls.size() - 1)).getId());
             } else v.setNextFocusDownId(v.getId());
             if (a.homeDock != null && a.homeDock.tvLeft && col == 0) a.homeDock.leftEdge(v, false);
         }
         if (above != null && !cards.isEmpty()) above.setNextFocusDownId(cards.get(0).getId());
-        else if (above != null && footer.getChildCount() > 0) above.setNextFocusDownId(footer.getChildAt(0).getId());
+        else if (above != null && !controls.isEmpty()) above.setNextFocusDownId(controls.get(0).getId());
         else if (above != null) above.setNextFocusDownId(above.getId());
-        wireControls(a, footer, null, false);
-        for (int i = 0; i < footer.getChildCount(); i++) {
-            View item = footer.getChildAt(i);
+        for (int i = 0; i < controls.size(); i++) {
+            View item = controls.get(i);
+            item.setNextFocusLeftId(controls.get(Math.max(0, i - 1)).getId());
+            item.setNextFocusRightId(controls.get(Math.min(i + 1, controls.size() - 1)).getId());
             item.setNextFocusDownId(item.getId());
             if (!cards.isEmpty()) {
                 int lastRow = ((cards.size() - 1) / cols) * cols;
