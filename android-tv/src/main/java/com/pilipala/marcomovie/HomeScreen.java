@@ -22,6 +22,16 @@ final class HomeScreen {
     static final long HERO_CROSSFADE_DURATION_MS = 200L;
     static final long HERO_FOCUS_DEBOUNCE_MS = 100L;
     static final long IDLE_SHELF_ROTATION_MS = 10_000L;
+    static final long TRAILER_SHELF_ROTATION_MS = 30_000L;
+
+    static long idleShelfRotationMs(boolean trailersEnabled) {
+        return trailersEnabled ? TRAILER_SHELF_ROTATION_MS : IDLE_SHELF_ROTATION_MS;
+    }
+
+    private long currentIdleShelfRotationMs() {
+        return idleShelfRotationMs(!a.reduced && !a.privateMode
+                && a.prefs.getBoolean(Prefs.TV_HOME_TRAILER, true));
+    }
     private static final long NAVIGATION_QUIET_MS = 160L;
     private long navigationUntil;
     private boolean navigationBusy, viewportPostersDeferred;
@@ -236,6 +246,7 @@ final class HomeScreen {
                         }
                     }
                     if (work != null) work.run();
+                    if (homeTrailer != null) homeTrailer.resume();
                     if (scan && curatedHost != null) resumeVisibleMissingPosters(curatedHost);
                     if (libraryOnly && content != null) {
                         trimDistantPosters(content);
@@ -257,7 +268,7 @@ final class HomeScreen {
         if (fixedHero() && active() && a.current != null
                 && a.current.retainedHome == this && retainedRoot != null
                 && retainedRoot.isAttachedToWindow()) {
-            a.ui.postDelayed(idleShelfRotation, IDLE_SHELF_ROTATION_MS);
+            a.ui.postDelayed(idleShelfRotation, currentIdleShelfRotationMs());
         }
     }
 
@@ -265,13 +276,10 @@ final class HomeScreen {
         if (!fixedHero() || !active() || a.current == null
                 || a.current.retainedHome != this || retainedRoot == null
                 || !retainedRoot.isAttachedToWindow()) return;
-        if (homeTrailer != null && homeTrailer.busy()) {
-            resetIdleShelfRotation();
-            return;
-        }
+        // Preview playback never blocks the scheduled shelf rotation.
         if (retainedRoot.hasWindowFocus() && !hasModalDialogOpen()
                 && !a.isOwnModalDialogShowing() && !navigationBusy
-                && !a.isRecentlyInteracting(IDLE_SHELF_ROTATION_MS)) {
+                && !a.isRecentlyInteracting(currentIdleShelfRotationMs())) {
             View focused = a.getCurrentFocus();
             if (focused != null) {
                 boolean found = rotateWithinShelf(curatedMovieCards, focused)
@@ -1327,6 +1335,8 @@ final class HomeScreen {
                 new String[] {
                     Prefs.HOME_COLUMNS,
                     Prefs.HOME_ROWS,
+                    Prefs.TV_HOME_TRAILER,
+                    Prefs.TV_HOME_TRAILER_SOUND,
                     Prefs.HOME_SECTIONS,
                     Prefs.HOME_AMBIENT,
                     Prefs.WALLPAPER_ENABLED,
@@ -2678,6 +2688,7 @@ final class HomeScreen {
                         : "首页推荐 · 近期热门";
         String nextKey = buildHeroDisplayKey(item, label);
         if (nextKey.equals(activeHeroDisplayKey) && heroPreviewActive == isPreview) {
+            if (homeTrailer != null) homeTrailer.resume();
             if (ambient != null && lastHeroAmbientC0 != 0 && !hasModalDialogOpen()) {
                 int sy = a.scroll != null ? a.scroll.getScrollY() : 0;
                 if (!shouldAllowCardAmbientFollow(fullBleedTvHero, sy, heroBackdropStageHeightPx)) {

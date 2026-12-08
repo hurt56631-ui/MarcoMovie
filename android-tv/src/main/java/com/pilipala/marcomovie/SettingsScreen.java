@@ -1523,6 +1523,8 @@ final class SettingsScreen {
                     new String[] {"单排 · 原版", "双排 · 紧凑"},
                     new int[] {1, 2},
                     1);
+            toggle("首页自动播放预告片", Prefs.TV_HOME_TRAILER, true, null);
+            toggle("预告片声音", Prefs.TV_HOME_TRAILER_SOUND, true, null);
         }
         int savedGlassPref = TvGlassTier.clampPref(a.prefs.getInt(Prefs.TV_GLASS_TIER, 0));
         int effectiveGlass = TvGlassTier.currentTier(a);
@@ -2341,6 +2343,8 @@ final class SettingsScreen {
                     new String[] {"单排 · 原版", "双排 · 紧凑"},
                     new int[] {1, 2},
                     1);
+            toggle("首页自动播放预告片", Prefs.TV_HOME_TRAILER, true, null);
+            toggle("预告片声音", Prefs.TV_HOME_TRAILER_SOUND, true, null);
         }
         int savedGlassPref = TvGlassTier.clampPref(a.prefs.getInt(Prefs.TV_GLASS_TIER, 0));
         int effectiveGlass = TvGlassTier.currentTier(a);

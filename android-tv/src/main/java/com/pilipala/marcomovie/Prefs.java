@@ -30,6 +30,8 @@ final class Prefs {
     static final String HOME_AMBIENT = "home_ambient";
     static final String HOME_COLUMNS = "home_columns";
     static final String HOME_ROWS = "home_rows";
+    static final String TV_HOME_TRAILER = "tv_home_trailer";
+    static final String TV_HOME_TRAILER_SOUND = "tv_home_trailer_sound";
     static final String HOME_SECTIONS = "home_sections";
     static final String WALLPAPER_ENABLED = "wallpaper_enabled";
     static final String WALLPAPER_DIM = "wallpaper_dim";
@@ -167,6 +169,8 @@ final class Prefs {
         HOME_AMBIENT,
         HOME_COLUMNS,
         HOME_ROWS,
+        TV_HOME_TRAILER,
+        TV_HOME_TRAILER_SOUND,
         HOME_SECTIONS,
         WALLPAPER_ENABLED,
         WALLPAPER_DIM,
@@ -206,6 +210,8 @@ final class Prefs {
                             Arrays.asList(
                                     STARTUP_ANIMATION,
                                     SHOW_HERO_BANNER,
+                                    TV_HOME_TRAILER,
+                                    TV_HOME_TRAILER_SOUND,
                                     HOME_AMBIENT,
                                     WALLPAPER_ENABLED,
                                     REDUCED,

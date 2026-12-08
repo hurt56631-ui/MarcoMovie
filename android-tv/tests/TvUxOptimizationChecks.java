@@ -127,7 +127,11 @@ public final class TvUxOptimizationChecks {
     }
 
     private static void testHomeTrailerMetadata() throws Exception {
-        String url = "https://vt1.doubanio.com/trailer/example.mp4?token=fixture";
+        check(TvHomeTrailer.DWELL_MS == 2000L, "Home trailer waits two seconds");
+        check(HomeScreen.idleShelfRotationMs(true) == 30_000L
+                        && HomeScreen.idleShelfRotationMs(false) == 10_000L,
+                "Home rotation uses 30 seconds with trailers and 10 seconds without");
+        String url = "https://img1.doubanio.com/trailer/example.mp4?token=fixture";
         org.json.JSONObject subject = new org.json.JSONObject();
         subject.put("id", "1234567");
         subject.put("trailers", new org.json.JSONArray()
@@ -137,9 +141,9 @@ public final class TvUxOptimizationChecks {
                 "Home trailer selects a direct Douban video from matching subject metadata");
         check(TvHomeTrailer.readTrailerUrl(subject, "7654321").isEmpty(),
                 "Home trailer rejects a mismatched subject");
-        check(TvHomeTrailer.validDirectUrl("http://vt1.doubanio.com/a.mp4").isEmpty()
-                        && TvHomeTrailer.validDirectUrl("https://example.com/a.mp4").isEmpty()
-                        && TvHomeTrailer.validDirectUrl("https://doubanio.com.example.com/a.mp4").isEmpty(),
+        check(TvHomeTrailer.validDirectUrl("http://img1.doubanio.com/a.mp4").isEmpty()
+                        && TvHomeTrailer.validDirectUrl("https://fixture.test/a.mp4").isEmpty()
+                        && TvHomeTrailer.validDirectUrl("https://doubanio.com.fixture.test/a.mp4").isEmpty(),
                 "Home trailer rejects insecure and non-Douban media URLs");
         check(TvHomeTrailer.readTrailerUrl(new org.json.JSONObject(), "1234567").isEmpty(),
                 "No trailer metadata retains the static home background");

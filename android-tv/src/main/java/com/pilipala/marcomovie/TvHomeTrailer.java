@@ -5,6 +5,7 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
@@ -19,9 +20,9 @@ import java.util.concurrent.Future;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Default muted trailer on the fixed home hero only; never owns a focusable control. */
+/** Optional automatic trailer on the fixed home hero only; never owns a focusable control. */
 final class TvHomeTrailer {
-    private static final long DWELL_MS = 3000L;
+    static final long DWELL_MS = 2000L;
     private static final long FIRST_FRAME_TIMEOUT_MS = 18000L;
     private static final long MAX_PLAY_MS = 120000L;
     private static final ExecutorService IO =
@@ -43,6 +44,7 @@ final class TvHomeTrailer {
     private Cms.Video item;
     private int generation;
     private boolean disposed;
+    private boolean attempted;
     private Runnable pending;
     private Runnable timeout;
     private Future<?> lookup;
@@ -98,11 +100,13 @@ final class TvHomeTrailer {
     void offer(Cms.Video next) {
         stop();
         item = next;
+        attempted = false;
         resume();
     }
 
     void resume() {
-        if (disposed || busy() || item == null || host.privateMode || host.reduced) return;
+        if (disposed || busy() || attempted || item == null || host.privateMode || host.reduced
+                || !host.prefs.getBoolean(Prefs.TV_HOME_TRAILER, true)) return;
         final String id = ImmersivePoster.extractDirectDoubanId(item);
         if (id.isEmpty()) return;
         final int token = ++generation;
@@ -122,6 +126,7 @@ final class TvHomeTrailer {
                 && !host.isDestroyed()
                 && !host.privateMode
                 && !host.reduced
+                && host.prefs.getBoolean(Prefs.TV_HOME_TRAILER, true)
                 && host.player == null
                 && stage.isAttachedToWindow()
                 && stage.isShown()
@@ -131,6 +136,7 @@ final class TvHomeTrailer {
     }
 
     private void beginLookup(String id, int token) {
+        attempted = true;
         timeout = this::stop;
         host.ui.postDelayed(timeout, FIRST_FRAME_TIMEOUT_MS);
         try {
@@ -228,11 +234,19 @@ final class TvHomeTrailer {
             ExoPlayer playing = new ExoPlayer.Builder(host).build();
             player = playing;
             playing.setVideoTextureView(video);
+            final boolean sound = host.prefs.getBoolean(Prefs.TV_HOME_TRAILER_SOUND, true);
+            playing.setAudioAttributes(
+                    new AudioAttributes.Builder()
+                            .setUsage(C.USAGE_MEDIA)
+                            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                            .build(),
+                    sound);
+            // Do not play sound before the first frame is visible.
             playing.setVolume(0f);
             playing.setTrackSelectionParameters(
                     playing.getTrackSelectionParameters()
                             .buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !sound)
                             .setMaxVideoSize(1280, 720)
                             .build());
             playing.addListener(
@@ -253,6 +267,7 @@ final class TvHomeTrailer {
                             }
                             applyFraming();
                             video.setAlpha(1f);
+                            playing.setVolume(sound ? 1f : 0f);
                             if (timeout != null) host.ui.removeCallbacks(timeout);
                             timeout = TvHomeTrailer.this::stop;
                             host.ui.postDelayed(timeout, MAX_PLAY_MS);
@@ -261,6 +276,14 @@ final class TvHomeTrailer {
                         @Override
                         public void onPlaybackStateChanged(int state) {
                             if (player == playing && state == Player.STATE_ENDED) stop();
+                        }
+
+                        @Override
+                        public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                            if (player == playing && !playWhenReady
+                                    && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                                stop();
+                            }
                         }
 
                         @Override
