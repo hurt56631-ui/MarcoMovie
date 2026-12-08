@@ -288,6 +288,18 @@ final class TvScrollView extends ScrollView {
         }
         if (focused == null || getHeight() == 0) return;
         if (revealEpisodeCard(focused)) return;
+        if (a.isTvDevice() && orderedPoster(focused) && !readingMode) {
+            int rowTop = layoutTop(focused);
+            if (rowTop != Integer.MIN_VALUE) {
+                int target = fixedPosterTarget(getHeight(), rowTop, focused.getHeight(),
+                        a.dp(40), a.dp(8), limit());
+                if (goal != target || (motion == null && getScrollY() != target)) {
+                    TvRemoteTrace.scroll(a, focused, rowTop, target, goal);
+                    moveTo(target);
+                }
+                return;
+            }
+        }
         tempRect.set(0, 0, focused.getWidth(), focused.getHeight());
         offsetDescendantRectToMyCoords(focused, tempRect);
         if (shouldPinFocusToTopFold(
@@ -297,14 +309,27 @@ final class TvScrollView extends ScrollView {
             }
             return;
         }
-        if (a.isTvDevice() && orderedPoster(focused) && !readingMode) {
-            // All cards in the same row share a single scroll target. A vertical step
-            // translates by the actual row pitch instead of jumping within a reveal band.
-            moveTo(computePosterRowTarget(getHeight(), tempRect.top, tempRect.bottom,
-                    a.dp(12), limit()));
-            return;
-        }
         reveal(tempRect);
+    }
+
+    private int layoutTop(View view) {
+        int y = 0;
+        View node = view;
+        while (node != this) {
+            if (node == null || !node.isLaidOut()) return Integer.MIN_VALUE;
+            y += node.getTop();
+            ViewParent p = node.getParent();
+            if (!(p instanceof View)) return Integer.MIN_VALUE;
+            node = (View) p;
+            if (node != this) y -= node.getScrollY();
+        }
+        return y;
+    }
+
+    static int fixedPosterTarget(int viewport, int rowTop, int cardHeight,
+            int preferredAnchor, int minimumBottom, int maxScroll) {
+        int anchor = Math.max(0, Math.min(preferredAnchor, viewport - cardHeight - minimumBottom));
+        return Math.max(0, Math.min(Math.max(0, maxScroll), rowTop - anchor));
     }
 
     private static boolean orderedPoster(View view) {
@@ -385,6 +410,7 @@ final class TvScrollView extends ScrollView {
             focusing = false;
         }
         if (focusFrame != null) focusFrame.follow(focused);
+        if (a.isTvDevice()) TvRemoteTrace.focus(a, focused);
         reveal(focused);
     }
 
@@ -412,7 +438,10 @@ final class TvScrollView extends ScrollView {
             layingOut = false;
         }
         if (motion != null && goal > limit()) moveTo(limit());
-        revealEpisodeCard(findFocus());
+        View focused = findFocus();
+        if (focused != null && a.isTvDevice() && orderedPoster(focused) && !readingMode)
+            reveal(focused);
+        else revealEpisodeCard(focused);
     }
 
     @Override

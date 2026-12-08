@@ -641,7 +641,7 @@ final class HomeScreen {
                     boolean scrolling = lastHomeScrollY[0] != Integer.MIN_VALUE;
                     lastHomeScrollY[0] = sy;
                     if (scrolling) beginNavigation();
-                    if (a.homeDock != null) a.homeDock.onScrollY(fixedHero() ? 0 : sy);
+                    if (a.homeDock != null) a.homeDock.onScrollY(sy);
                     syncBackdropScrollState(sy);
                     if (ambient != null && !navigationBusy) {
                         ambient.setScrollReveal(
@@ -1863,7 +1863,7 @@ final class HomeScreen {
                         curatedDramaCards,
                         false);
             }
-            a.gap(curatedHost, 22);
+            a.gap(curatedHost, fixedHero() ? 18 : 22);
         }
         int sy = a.scroll != null ? a.scroll.getScrollY() : 0;
         syncBackdropScrollState(sy);
@@ -3233,7 +3233,7 @@ final class HomeScreen {
         single(h);
         header.addView(h);
         // The poster itself opens the details; omit repetitive instructions.
-        parent.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(header, new LinearLayout.LayoutParams(-1, fixedHero() ? a.dp(26) : -2));
         a.gap(parent, 10);
 
         final int shelfOverscanPx = a.dp(48);
@@ -3511,7 +3511,8 @@ final class HomeScreen {
                             strip.addView(column, columnLp);
                             currentColumn[0] = column;
                         } else {
-                            lp.topMargin = a.dp(6);
+                            // Same pitch as a section boundary (18 gap + 26 header + 10 gap).
+                            lp.topMargin = a.dp(fixedHero() ? 54 : 6);
                         }
                         currentColumn[0].addView(card, lp);
                     } else {
@@ -5216,15 +5217,13 @@ final class HomeScreen {
                 allHistory.setOnKeyListener(revealTopBarOnUp);
             }
         }
+        if (recommendationOnly && a.isTvDevice()) {
+            wireOrderedHomeRows(topDockHomeId, tvLeftDock, revealTopBarOnUp);
+            return;
+        }
         if (recommendationOnly && userFeed != null) {
-            int above = historyCards.isEmpty() ? aboveHistoryId : historyCards.get(historyCards.size() - 1).getId();
-            if (historyCards.isEmpty() && doubleCuratedShelves()) {
-                List<View> shelf = !curatedDramaCards.isEmpty() ? curatedDramaCards : curatedMovieCards;
-                List<View> bottom = curatedVisualRow(shelf, true);
-                if (!bottom.isEmpty()) above = bottom.get(0).getId();
-            }
-            userFeed.wire(above != View.NO_ID ? above : topDockHomeId, tvLeftDock,
-                    above == View.NO_ID ? revealTopBarOnUp : null);
+            userFeed.wire(aboveHistoryId != View.NO_ID ? aboveHistoryId : topDockHomeId,
+                    tvLeftDock, revealTopBarOnUp);
             return;
         }
         int sourceUpId =
@@ -5400,6 +5399,43 @@ final class HomeScreen {
         earlier.setNextFocusDownId(rows.isEmpty() ? more.getId() : rows.get(0).get(0).getId());
         more.setNextFocusUpId(
                 rows.isEmpty() ? aboveGridId : rows.get(rows.size() - 1).get(0).getId());
+    }
+
+    // The history strip and movies share the first physical row. Every other
+    // section contributes its visible logical rows in the same order as the layout.
+    // Never use moving screen X coordinates to choose a different shelf's target.
+    private void wireOrderedHomeRows(int dockId, boolean leftDock, View.OnKeyListener reveal) {
+        List<List<View>> ordered = new ArrayList<>();
+        TvOrderedFocus.row(ordered, curatedHeroBtn);
+        List<View> first = new ArrayList<>(curatedHistoryCards);
+        first.addAll(doubleCuratedShelves() ? curatedVisualRow(curatedMovieCards, false)
+                : curatedMovieCards);
+        TvOrderedFocus.row(ordered, first);
+        if (doubleCuratedShelves()) {
+            TvOrderedFocus.row(ordered, curatedVisualRow(curatedMovieCards, true));
+            TvOrderedFocus.row(ordered, curatedVisualRow(curatedDramaCards, false));
+            TvOrderedFocus.row(ordered, curatedVisualRow(curatedDramaCards, true));
+        } else TvOrderedFocus.row(ordered, curatedDramaCards);
+        TvOrderedFocus.row(ordered, historyCards);
+        if (userFeed != null) {
+            for (List<View> cards : userFeed.rows) {
+                if (doubleCuratedShelves()) {
+                    TvOrderedFocus.row(ordered, curatedVisualRow(cards, false));
+                    TvOrderedFocus.row(ordered, curatedVisualRow(cards, true));
+                } else TvOrderedFocus.row(ordered, cards);
+            }
+            TvOrderedFocus.row(ordered, userFeed.more, userFeed.all);
+        }
+        TvOrderedFocus.wire(ordered);
+        for (int r = 0; r < ordered.size(); r++) {
+            List<View> row = ordered.get(r);
+            for (View card : row) {
+                // Remove stale first-row listeners from formerly visible controls.
+                if (card != curatedHeroBtn) card.setOnKeyListener(r == 0 ? reveal : null);
+                if (r == 0 && dockId != View.NO_ID) card.setNextFocusUpId(dockId);
+            }
+            if (leftDock && !row.isEmpty()) a.homeDock.leftEdge(row.get(0), false);
+        }
     }
 
     private static class CuratedShelfViewport extends android.widget.HorizontalScrollView {
@@ -5631,7 +5667,13 @@ final class HomeScreen {
                 return false;
             }
             home.beginNavigation();
-            if (home.moveBetweenShelves(focus, key)) return true;
+            if (a.isTvDevice() && home.recommendationOnly && focus != home.curatedHeroBtn) {
+                // Materialize deferred shelves before following the graph. No geometric fallback.
+                home.completeColdMovieShelf();
+                CuratedShelfViewport rail = shelfViewport(focus);
+                if (rail != null) rail.completePendingCards();
+                home.wireNavigation();
+            } else if (home.moveBetweenShelves(focus, key)) return true;
         }
         int id =
                 key == android.view.KeyEvent.KEYCODE_DPAD_UP
@@ -5641,18 +5683,22 @@ final class HomeScreen {
                                 : key == android.view.KeyEvent.KEYCODE_DPAD_LEFT
                                         ? focus.getNextFocusLeftId()
                                         : focus.getNextFocusRightId();
-        if (id == View.NO_ID) return false;
+        boolean strict = a.isTvDevice() && TvRemoteTrace.strictTarget(focus);
+        if (id == View.NO_ID) return strict;
         if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
         View target = a.root.findViewById(id);
-        if (target == null || !target.isShown() || !target.isFocusable() || !target.isEnabled())
-            return false;
+        if (!TvOrderedFocus.eligible(target)) {
+            if (strict) TvRemoteTrace.note(a, "blocked missing link", focus, target);
+            return strict;
+        }
         if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN
                 && target == focus
                 && a.current != null
                 && a.current.retainedHome != null) {
             a.current.retainedHome.maybeAutoLoadMore();
         }
-        target.requestFocus();
+        boolean moved = target == focus || target.requestFocus();
+        if (strict) TvRemoteTrace.note(a, moved ? "explicit link" : "focus refused", focus, target);
         String tag = String.valueOf(target.getTag());
         if (key == android.view.KeyEvent.KEYCODE_DPAD_UP
                 && (tag.equals("home-curated-hero-play")

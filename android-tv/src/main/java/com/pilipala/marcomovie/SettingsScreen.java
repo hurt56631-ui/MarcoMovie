@@ -4016,6 +4016,18 @@ final class SettingsScreen {
         new AppDialog.Builder(a)
                 .setTitle("运行日志")
                 .setMessage(text.isEmpty() ? "当前运行正常，暂无异常或告警记录。" : text)
+                .setNegativeButton("复制遥控日志", (d, i) -> {
+                    StringBuilder remote = new StringBuilder();
+                    for (String line : AppLog.entries()) {
+                        if (line.contains(" I/TvRemote: ")) remote.append(line).append('\n');
+                    }
+                    android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                            a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("遥控日志", remote.toString()));
+                        a.toast("已复制遥控日志");
+                    }
+                })
                 .setNeutralButton(
                         "清空记录",
                         (d, i) -> {

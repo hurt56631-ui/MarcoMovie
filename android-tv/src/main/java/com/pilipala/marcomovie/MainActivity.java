@@ -4502,6 +4502,20 @@ public final class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!TvRemoteTrace.traceable(this, event)) return dispatchKeyEventInternal(event);
+        View before = getCurrentFocus();
+        int expected = TvRemoteTrace.nextId(before, event.getKeyCode());
+        boolean handled;
+        if (event.getAction() == KeyEvent.ACTION_DOWN && TvRemoteTrace.strictTarget(before)
+                && TvRemoteTrace.direction(event.getKeyCode()) && event.getRepeatCount() > 0) {
+            handled = true;
+            TvRemoteTrace.note(this, "repeat suppressed", before, before);
+        } else handled = dispatchKeyEventInternal(event);
+        TvRemoteTrace.key(this, event, before, expected, getCurrentFocus(), handled);
+        return handled;
+    }
+
+    private boolean dispatchKeyEventInternal(KeyEvent event) {
         if (event != null && event.getAction() == KeyEvent.ACTION_DOWN && playbackControls != null)
             playbackControls.cancelCommittedSeekPreview();
         if (handleQuickExit(event)) return true;
@@ -4547,6 +4561,7 @@ public final class MainActivity extends Activity {
             if (isTvDevice() && event.getAction() == KeyEvent.ACTION_DOWN) {
                 if (key == KeyEvent.KEYCODE_DPAD_UP
                         && current.retainedHome != null
+                        && !TvRemoteTrace.strictTarget(getCurrentFocus())
                         && current.retainedHome.canReturnToCategoriesOnUp()) {
                     if (homeKeys.up(event.getEventTime(), event.getRepeatCount())) {
                         if (current.retainedHome.returnLibraryToCategories()) {
@@ -4577,6 +4592,7 @@ public final class MainActivity extends Activity {
         }
         if (current != null && current.home && homeDock != null && homeDock.key(event)) return true;
         if (current != null && current.home && HomeScreen.navigationKey(this, event)) return true;
+        if (TvRemoteTrace.moveExplicit(this, event)) return true;
         if (current != null
                 && current.player
                 && !miniMode

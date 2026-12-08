@@ -333,7 +333,7 @@ final class CastScreen {
         box.setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(4));
         final EditText edit = new EditText(a);
         edit.setSingleLine(true);
-        edit.setHint("https://media.example/video.m3u8");
+        edit.setHint("HTTP(S) 视频地址，例如 .m3u8 / .mp4 / .mkv");
         edit.setTextColor(MainActivity.WHITE);
         edit.setHintTextColor(MainActivity.MUTED);
         edit.setBackground(a.bg(0xff262832, 10));

@@ -85,9 +85,16 @@ final class TvDoubanWebLogin {
             TvDoubanAccount.acceptWebLogin(a, session);
             dialog.dismiss();
         });
+        Button phone = a.button("输入手机号", "douban-web-phone", () -> enterPhone(a, web));
+        Button keyboard = a.button("网页键盘", "douban-web-keyboard", () -> {
+            web.requestFocus();
+            android.view.inputmethod.InputMethodManager ime =
+                    (android.view.inputmethod.InputMethodManager) a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+            if (ime != null) ime.showSoftInput(web, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
         Button retry = a.button("重新打开登录", "douban-web-retry", () -> web.loadUrl(LOGIN));
         Button close = a.button("关闭", "douban-web-close", dialog::dismiss);
-        for (Button b : new Button[] {done[0], retry, close}) {
+        for (Button b : new Button[] {phone, keyboard, done[0], retry, close}) {
             TvGlassControls.apply(a, b, false, false);
             TvFeaturedLists.addControl(a, controls, b);
         }
@@ -95,6 +102,7 @@ final class TvDoubanWebLogin {
         web.setId(View.generateViewId());
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
+        web.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -122,7 +130,7 @@ final class TvDoubanWebLogin {
         });
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
         TvFeaturedLists.wireControls(a, controls, web, false);
-        web.setNextFocusUpId(done[0].getId());
+        web.setNextFocusUpId(phone.getId());
         dialog.setContentView(root);
         dialog.setOnDismissListener(d -> {
             web.stopLoading();
@@ -130,10 +138,66 @@ final class TvDoubanWebLogin {
             web.destroy();
         });
         Window window = dialog.getWindow();
-        if (window != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
         dialog.show();
         if (window != null) window.setLayout(-1, -1);
         web.loadUrl(LOGIN);
-        web.requestFocus();
+        phone.requestFocus();
+    }
+
+    private static void enterPhone(MainActivity a, WebView web) {
+        if (!officialPage(web.getUrl()) || a.privateMode) return;
+        final android.widget.EditText input = new android.widget.EditText(a);
+        input.setSingleLine(true);
+        input.setHint("手机号（不含国家区号）");
+        input.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        input.setSaveEnabled(false);
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        AppDialog dialog = new AppDialog.Builder(a).setTitle("输入豆瓣登录手机号")
+                .setMessage("仅将你输入的手机号填入当前豆瓣官方登录网页，不保存、不发送验证码。")
+                .setView(input)
+                .setNegativeButton("取消", (d, w) -> input.setText(""))
+                .setPositiveButton("填入网页", (d, w) -> {
+                    String number = input.getText().toString().trim();
+                    input.setText("");
+                    if (!number.matches("[0-9]{5,20}") || !officialPage(web.getUrl())) {
+                        a.toast("手机号格式无效或网页已离开豆瓣");
+                        return;
+                    }
+                    String script = "(function(n){if(location.protocol!=='https:'||"
+                            + "!['accounts.douban.com','m.douban.com','www.douban.com','movie.douban.com'].includes(location.hostname))return false;"
+                            + "var el=Array.from(document.querySelectorAll('input')).find(function(e){"
+                            + "var s=[e.type,e.name,e.id,e.placeholder,e.autocomplete,e.getAttribute('aria-label')].join(' ').toLowerCase();"
+                            + "return !e.disabled&&!e.readOnly&&e.getClientRects().length>0&&!/code|captcha|验证码|password/.test(s)"
+                            + "&&(/phone|mobile|tel|手机号|手机号码/.test(s));});"
+                            + "if(!el)return false;el.focus();var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');"
+                            + "if(d&&d.set)d.set.call(el,n);else el.value=n;"
+                            + "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return true;})("
+                            + org.json.JSONObject.quote(number) + ")";
+                    if (web.isAttachedToWindow()) web.evaluateJavascript(script, result -> {
+                        if ("true".equals(result)) a.toast("手机号已填入，请在豆瓣网页自行获取验证码");
+                        else a.toast("未找到手机号输入框，请先选择短信登录");
+                    });
+                }).create();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        dialog.show();
+        input.postDelayed(() -> {
+            if (!dialog.isShowing()) return;
+            input.requestFocus();
+            android.view.inputmethod.InputMethodManager ime =
+                    (android.view.inputmethod.InputMethodManager) a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+            if (ime != null) ime.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        }, 180L);
     }
 }
