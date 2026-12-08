@@ -3,11 +3,14 @@ package com.pilipala.marcomovie;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -23,7 +26,7 @@ import android.widget.TextView;
 /** Presentation only: callers own image loading, identity, actions and focus restoration. */
 final class TvV17PosterCard {
     static final float FOCUS_SCALE = 1.064f;
-    static final int POSTER_CORNER_DP = 8;
+    static final int POSTER_CORNER_DP = 5;
     private static final int IDLE_TITLE_COLOR = 0xff949fb0;
     private static final int FOCUSED_TITLE_COLOR = 0xfff5f5f7;
     private static final int TAG_POSTER_VIEW = 0x5f505354; // "PST"
@@ -78,6 +81,20 @@ final class TvV17PosterCard {
         private final Paint idlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint contrastPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint spinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bevelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path spinePath = new Path();
+        private final RectF hingeRect = new RectF();
+        private final RectF rightEdgeRect = new RectF();
+        private final RectF bottomEdgeRect = new RectF();
+        private final boolean movieArtwork;
+        private final float maxSpinePx;
+        private final float edgePx;
+        private LinearGradient hingeShade;
+        private LinearGradient rightShade;
+        private LinearGradient bottomShade;
+        private boolean drawBook;
         private final RectF idleRect = new RectF();
         private final RectF focusRect = new RectF();
         private final float radiusPx;
@@ -85,8 +102,17 @@ final class TvV17PosterCard {
         private final float focusStrokePx;
         private float focusProgress;
 
-        PosterRimDrawable(float radiusPx, float idleStrokePx, float focusStrokePx) {
+        PosterRimDrawable(
+                float radiusPx,
+                float idleStrokePx,
+                float focusStrokePx,
+                boolean movieArtwork,
+                float maxSpinePx,
+                float edgePx) {
             this.radiusPx = radiusPx;
+            this.movieArtwork = movieArtwork;
+            this.maxSpinePx = Math.max(2f, maxSpinePx);
+            this.edgePx = Math.max(1f, edgePx);
             this.idleStrokePx = Math.max(1f, idleStrokePx);
             this.focusStrokePx = Math.max(2f, focusStrokePx);
 
@@ -100,6 +126,9 @@ final class TvV17PosterCard {
             contrastPaint.setStyle(Paint.Style.STROKE);
             contrastPaint.setStrokeWidth(this.focusStrokePx * 2f);
             contrastPaint.setColor(Color.BLACK);
+            bevelPaint.setStyle(Paint.Style.STROKE);
+            bevelPaint.setStrokeWidth(this.edgePx);
+            bevelPaint.setStrokeCap(Paint.Cap.ROUND);
         }
 
         void setFocusProgress(float p) {
@@ -124,10 +153,83 @@ final class TvV17PosterCard {
                     bounds.top + hFocus,
                     bounds.right - hFocus,
                     bounds.bottom - hFocus);
+            prepareBookEdges(bounds);
+        }
+
+        /**
+         * Draw a narrow case spine entirely inside the artwork bounds. No layout margins,
+         * rotation, bitmap copy, offscreen layer, or per-frame gradient allocation.
+         * Portrait posters only: landscape tiles and text/action cards remain unchanged.
+         */
+        private void prepareBookEdges(Rect bounds) {
+            float width = bounds.width();
+            float height = bounds.height();
+            drawBook = movieArtwork && width >= 24f && height >= width * 1.18f;
+            spinePath.reset();
+            if (!drawBook) return;
+            float left = bounds.left;
+            float top = bounds.top;
+            float right = bounds.right;
+            float bottom = bounds.bottom;
+            float spine = Math.min(maxSpinePx, Math.max(edgePx * 2f, width * 0.038f));
+            float face = left + spine;
+            float bevel = Math.min(edgePx * 1.4f, spine * 0.32f);
+
+            // A subtly angled cap and bottom lip suggest a case turned a few degrees,
+            // while the main poster remains perfectly registered in its fixed-size slot.
+            spinePath.moveTo(left, top);
+            spinePath.lineTo(face, top + bevel);
+            spinePath.lineTo(face, bottom - bevel);
+            spinePath.lineTo(left, bottom);
+            spinePath.close();
+            spinePaint.setShader(
+                    new LinearGradient(
+                            left, top, face, top,
+                            new int[] {0xe612171d, 0xf34a5058, 0xe82b3139, 0xf014181e},
+                            new float[] {0f, 0.21f, 0.55f, 1f},
+                            Shader.TileMode.CLAMP));
+
+            hingeRect.set(face, top + bevel, face + edgePx * 2.2f, bottom - bevel);
+            hingeShade = new LinearGradient(
+                    hingeRect.left, top, hingeRect.right, top,
+                    new int[] {0x65ffffff, 0x29000000, 0x00000000},
+                    new float[] {0f, 0.34f, 1f}, Shader.TileMode.CLAMP);
+            rightEdgeRect.set(right - edgePx * 1.5f, top, right, bottom);
+            rightShade = new LinearGradient(
+                    rightEdgeRect.left, top, right, top,
+                    new int[] {0x00000000, 0x47000000}, null, Shader.TileMode.CLAMP);
+            bottomEdgeRect.set(face, bottom - edgePx * 2f, right, bottom);
+            bottomShade = new LinearGradient(
+                    face, bottomEdgeRect.top, face, bottom,
+                    new int[] {0x00000000, 0x65000000}, null, Shader.TileMode.CLAMP);
+        }
+
+        private void drawBookEdges(Canvas canvas) {
+            if (!drawBook) return;
+            canvas.drawPath(spinePath, spinePaint);
+            edgePaint.setShader(hingeShade);
+            canvas.drawRect(hingeRect, edgePaint);
+            edgePaint.setShader(rightShade);
+            canvas.drawRect(rightEdgeRect, edgePaint);
+            edgePaint.setShader(bottomShade);
+            canvas.drawRect(bottomEdgeRect, edgePaint);
+            edgePaint.setShader(null);
+
+            // The very fine bevel reads as a material edge, not a glossy poster filter.
+            Rect bounds = getBounds();
+            bevelPaint.setColor(0x42ffffff);
+            canvas.drawLine(
+                    hingeRect.left, hingeRect.top + edgePx,
+                    bounds.right - edgePx * 2f, bounds.top + edgePx, bevelPaint);
+            bevelPaint.setColor(0x48000000);
+            canvas.drawLine(
+                    hingeRect.left, hingeRect.bottom - edgePx,
+                    bounds.right - edgePx * 2f, bounds.bottom - edgePx, bevelPaint);
         }
 
         @Override
         public void draw(Canvas canvas) {
+            drawBookEdges(canvas);
             float maxR = Math.min(idleRect.width(), idleRect.height()) * 0.5f;
             float idleR = Math.max(0f, Math.min(radiusPx - idleStrokePx * 0.5f, maxR));
             if (focusProgress < 0.995f) {
@@ -428,7 +530,13 @@ final class TvV17PosterCard {
             if (existingRim instanceof PosterRimDrawable) {
                 rim = (PosterRimDrawable) existingRim;
             } else {
-                rim = new PosterRimDrawable(radiusPx, a.dp(0.8f), a.dp(1.9f));
+                rim = new PosterRimDrawable(
+                        radiusPx,
+                        a.dp(0.8f),
+                        a.dp(1.9f),
+                        a.isTvDevice() && findPosterView(artSurface) != null,
+                        a.dp(5.5f),
+                        a.dp(0.8f));
                 artSurface.setTag(TAG_RIM_DRAWABLE, rim);
                 artSurface.setForeground(rim);
             }
