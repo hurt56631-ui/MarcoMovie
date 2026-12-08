@@ -21,17 +21,6 @@ final class HomeScreen {
     static final int MAX_RETAINED_CARDS = 360;
     static final long HERO_CROSSFADE_DURATION_MS = 200L;
     static final long HERO_FOCUS_DEBOUNCE_MS = 100L;
-    static final long IDLE_SHELF_ROTATION_MS = 10_000L;
-    static final long TRAILER_SHELF_ROTATION_MS = 30_000L;
-
-    static long idleShelfRotationMs(boolean trailersEnabled) {
-        return trailersEnabled ? TRAILER_SHELF_ROTATION_MS : IDLE_SHELF_ROTATION_MS;
-    }
-
-    private long currentIdleShelfRotationMs() {
-        return idleShelfRotationMs(!a.reduced && !a.privateMode
-                && a.prefs.getBoolean(Prefs.TV_HOME_TRAILER, true));
-    }
     private static final long NAVIGATION_QUIET_MS = 160L;
     private long navigationUntil;
     private boolean navigationBusy, viewportPostersDeferred;
@@ -264,60 +253,6 @@ final class HomeScreen {
                     }
                 }
             };
-
-    private final Runnable idleShelfRotation = this::rotateIdleShelf;
-
-    void resetIdleShelfRotation() {
-        a.ui.removeCallbacks(idleShelfRotation);
-        if (fixedHero() && active() && a.current != null
-                && a.current.retainedHome == this && retainedRoot != null
-                && retainedRoot.isAttachedToWindow()) {
-            a.ui.postDelayed(idleShelfRotation, currentIdleShelfRotationMs());
-        }
-    }
-
-    private void rotateIdleShelf() {
-        if (!fixedHero() || !active() || a.current == null
-                || a.current.retainedHome != this || retainedRoot == null
-                || !retainedRoot.isAttachedToWindow()) return;
-        // Preview playback never blocks the scheduled shelf rotation.
-        if (retainedRoot.hasWindowFocus() && !hasModalDialogOpen()
-                && !a.isOwnModalDialogShowing() && !navigationBusy
-                && !a.isRecentlyInteracting(currentIdleShelfRotationMs())) {
-            View focused = a.getCurrentFocus();
-            if (focused != null) {
-                boolean found = rotateWithinShelf(curatedMovieCards, focused)
-                        || rotateWithinShelf(curatedDramaCards, focused);
-                if (!found && userFeed != null) {
-                    for (List<View> cards : userFeed.rows) {
-                        if (rotateWithinShelf(cards, focused)) break;
-                    }
-                }
-            }
-        }
-        resetIdleShelfRotation();
-    }
-
-    static int nextIdleShelfIndex(int index, int count, boolean doubleRows) {
-        if (index < 0 || index >= count) return -1;
-        int stride = doubleRows ? 2 : 1;
-        int next = index + stride;
-        return next < count ? next : index % stride;
-    }
-
-    private boolean rotateWithinShelf(List<View> cards, View focused) {
-        int index = cards.indexOf(focused);
-        if (index < 0) return false;
-        int next = nextIdleShelfIndex(index, cards.size(), doubleCuratedShelves());
-        if (next >= 0 && next != index) {
-            View target = cards.get(next);
-            if (target.isAttachedToWindow() && target.isShown()
-                    && target.isEnabled() && target.isFocusable()) {
-                target.requestFocus(View.FOCUS_RIGHT);
-            }
-        }
-        return true;
-    }
 
     boolean isNavigating() {
         return navigationBusy;
@@ -751,7 +686,6 @@ final class HomeScreen {
                 a.root == null
                         ? null
                         : (oldFocus, newFocus) -> {
-                            resetIdleShelfRotation();
                             if (!active()
                                     || pendingSwitchAnchor == null
                                     || pendingSwitchAnchor.consumed) {
@@ -783,7 +717,6 @@ final class HomeScreen {
                     @Override
                     public void onViewDetachedFromWindow(View v) {
                         a.ui.removeCallbacks(settleNavigation);
-                        a.ui.removeCallbacks(idleShelfRotation);
                         deferredFocusWork = null;
                         navigationBusy = viewportPostersDeferred = false;
                         if (ambient != null) ambient.setNavigationPaused(false);
@@ -836,7 +769,6 @@ final class HomeScreen {
         retainedEngineEpoch = a.engineEpoch;
         retainedAppearance = appearance();
         if (a.current != null) a.current.retainedHome = this;
-        resetIdleShelfRotation();
         if (a.isTvDevice()) {
             SourcePicker.prewarmForHomeIdle(a);
             CatalogScreen.prewarmTvHistoryOnIdle(a);
@@ -1486,7 +1418,6 @@ final class HomeScreen {
                 }
             }
         }
-        resetIdleShelfRotation();
         if (homeTrailer != null) homeTrailer.resume();
         return true;
     }
@@ -5045,7 +4976,9 @@ final class HomeScreen {
         }
         card.addView(artWrap, new LinearLayout.LayoutParams(cardWPx, cardHPx));
         final int libraryColumn = (index - state.windowStart) % Math.max(1, COLUMNS);
-        if (libraryOnly) TvV17PosterCard.applyLibraryCurve(a, artWrap, libraryColumn, COLUMNS, false);
+        if (libraryOnly) {
+            TvV17PosterCard.configureLibraryCurve(a, card, libraryColumn, COLUMNS);
+        }
         if (libraryOnly && art instanceof AmbientPoster) {
             AmbientPoster tile = (AmbientPoster) art;
             tile.libraryPosterUrl = video.poster == null ? "" : video.poster.trim();
@@ -5076,9 +5009,10 @@ final class HomeScreen {
                         pendingCardPrefetch[0] = null;
                     }
                     if (a.isTvDevice()) {
+                        if (libraryOnly) {
+                            TvV17PosterCard.configureLibraryCurve(a, card, libraryColumn, COLUMNS);
+                        }
                         TvV17PosterCard.focus(a, card, title, f);
-                        if (libraryOnly)
-                            TvV17PosterCard.applyLibraryCurve(a, artWrap, libraryColumn, COLUMNS, f);
                     } else {
                         outline(card, f, 13, Color.TRANSPARENT);
                         title.setTextColor(f ? Color.WHITE : 0xffc8c8d0);

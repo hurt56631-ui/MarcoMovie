@@ -1525,8 +1525,12 @@ final class SettingsScreen {
                     1);
             toggle("首页自动播放预告片", Prefs.TV_HOME_TRAILER, true, null);
             toggle("预告片声音", Prefs.TV_HOME_TRAILER_SOUND, true, null);
-            toggle("片库轻微曲面（实验）", "海报墙轻微环绕；保留三排布局，精简模式自动禁用。",
-                    Prefs.TV_LIBRARY_CURVE, false, null);
+            toggle(
+                    "片库 3D 环绕（实验）",
+                    "增强海报墙透视，选中海报平滑转正；精简模式自动禁用。",
+                    Prefs.TV_LIBRARY_CURVE,
+                    false,
+                    null);
         }
         int savedGlassPref = TvGlassTier.clampPref(a.prefs.getInt(Prefs.TV_GLASS_TIER, 0));
         int effectiveGlass = TvGlassTier.currentTier(a);
@@ -2347,8 +2351,12 @@ final class SettingsScreen {
                     1);
             toggle("首页自动播放预告片", Prefs.TV_HOME_TRAILER, true, null);
             toggle("预告片声音", Prefs.TV_HOME_TRAILER_SOUND, true, null);
-            toggle("片库轻微曲面（实验）", "海报墙轻微环绕；保留三排布局，精简模式自动禁用。",
-                    Prefs.TV_LIBRARY_CURVE, false, null);
+            toggle(
+                    "片库 3D 环绕（实验）",
+                    "增强海报墙透视，选中海报平滑转正；精简模式自动禁用。",
+                    Prefs.TV_LIBRARY_CURVE,
+                    false,
+                    null);
         }
         int savedGlassPref = TvGlassTier.clampPref(a.prefs.getInt(Prefs.TV_GLASS_TIER, 0));
         int effectiveGlass = TvGlassTier.currentTier(a);

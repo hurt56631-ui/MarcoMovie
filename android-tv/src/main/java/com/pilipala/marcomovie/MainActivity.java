@@ -4486,9 +4486,6 @@ public final class MainActivity extends Activity {
 
     void markUserInteraction() {
         lastUserInteractionUptimeMs = SystemClock.uptimeMillis();
-        if (isTvDevice() && current != null && current.home && current.retainedHome != null) {
-            current.retainedHome.resetIdleShelfRotation();
-        }
     }
 
     boolean isRecentlyInteracting(long windowMs) {

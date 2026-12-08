@@ -32,6 +32,9 @@ final class TvV17PosterCard {
     private static final int TAG_OUTLINE_INSTALLED = 0x5f4f5554; // "OUT"
     private static final int TAG_LIFT_CTRL = 0x5f4c4654; // "LFT"
     private static final int TAG_LIBRARY_SCALE = 0x5f4c4253; // "LBS"
+    private static final int TAG_LIBRARY_CURVE_ANGLE = 0x5f4c4356; // "LCV"
+    static final float LIBRARY_CURVE_MAX_DEG = 28f;
+    static final int LIBRARY_CURVE_CAMERA_DP = 720;
     private static final float LIBRARY_FOCUS_SCALE = 1.12f;
 
     static void useLibraryFocusScale(View card) {
@@ -165,6 +168,7 @@ final class TvV17PosterCard {
         boolean reducedMotion;
         float maxTyPx;
         float liftedTzPx;
+        float curveAngle;
         MotionLoop.Step step;
 
         PosterLiftController(
@@ -217,6 +221,11 @@ final class TvV17PosterCard {
             float scale = 1f + (scaleFor(card) - 1f) * lift;
             artSurface.setScaleX(scale);
             artSurface.setScaleY(scale);
+            // Reuse the existing lift spring; never add a second animator per poster.
+            float yaw = libraryCurveYaw(curveAngle, clamped, reducedMotion);
+            if (Math.abs(artSurface.getRotationY() - yaw) > 0.001f) {
+                artSurface.setRotationY(yaw);
+            }
             if (Build.VERSION.SDK_INT >= 21) {
                 float tz = liftedTzPx * lift;
                 if (Math.abs(artSurface.getTranslationZ() - tz) > 0.05f) {
@@ -367,21 +376,35 @@ final class TvV17PosterCard {
         }
     }
 
-    // Render-only shallow cylinder: the focusable cell, its measured size and row pitch stay flat.
+    // Render only: the focusable cell, measured size and fixed row pitch stay flat.
     static float libraryCurveAngle(boolean enabled, int column, int columns, boolean focused) {
         if (!enabled || focused || columns <= 1 || column < 0 || column >= columns) return 0f;
         float normalized = 2f * column / (columns - 1) - 1f;
-        return -12f * normalized;
+        return -LIBRARY_CURVE_MAX_DEG * normalized;
     }
 
-    static void applyLibraryCurve(MainActivity a, View artwork, int column, int columns,
-            boolean focused) {
-        boolean enabled = a.isTvDevice() && !a.isPortrait() && !a.reduced
-                && !FocusMotion.isReducedMotion(a)
-                && a.prefs.getBoolean(Prefs.TV_LIBRARY_CURVE, false);
-        float angle = libraryCurveAngle(enabled, column, columns, focused);
-        if (enabled) artwork.setCameraDistance(a.dp(1600));
-        if (artwork.getRotationY() != angle) artwork.setRotationY(angle);
+    static float libraryCurveYaw(float restingAngle, float focusProgress, boolean reduced) {
+        if (reduced) return 0f;
+        float p = Math.max(0f, Math.min(1f, focusProgress));
+        return restingAngle * (1f - p);
+    }
+
+    static void configureLibraryCurve(MainActivity a, View card, int column, int columns) {
+        boolean enabled =
+                a.isTvDevice()
+                        && !a.isPortrait()
+                        && !a.reduced
+                        && !FocusMotion.isReducedMotion(a)
+                        && a.prefs.getBoolean(Prefs.TV_LIBRARY_CURVE, false);
+        float angle = libraryCurveAngle(enabled, column, columns, false);
+        card.setTag(TAG_LIBRARY_CURVE_ANGLE, angle != 0f ? Float.valueOf(angle) : null);
+        View artwork = resolveArtworkSurface(card);
+        if (angle != 0f && artwork != null) {
+            float camera = a.dp(LIBRARY_CURVE_CAMERA_DP);
+            if (Math.abs(artwork.getCameraDistance() - camera) > 0.01f) {
+                artwork.setCameraDistance(camera);
+            }
+        }
     }
 
     static void focus(MainActivity a, View card, TextView title, boolean focused) {
@@ -472,6 +495,8 @@ final class TvV17PosterCard {
                         && a.current.home
                         && a.current.retainedHome != null
                         && a.current.retainedHome.isNavigating();
+        Object curve = card.getTag(TAG_LIBRARY_CURVE_ANGLE);
+        ctrl.curveAngle = curve instanceof Float ? (Float) curve : 0f;
         ctrl.update(focused, reduced, immediate, a.dp(4.5f), a.dp(4));
     }
 }

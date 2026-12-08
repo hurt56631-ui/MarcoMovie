@@ -36,6 +36,7 @@ public final class TvUxOptimizationChecks {
         testThreeRowFullLibraryGeometry();
         testOrderedPosterRowGeometry();
         testHomeTrailerMetadata();
+        testNoIdleFilmRotation();
         testLibraryCurveGeometry();
         testCrashHardeningMiniDetailsAndHudRedesign();
         testPlayerFocusHighlightSuppression();
@@ -101,13 +102,6 @@ public final class TvUxOptimizationChecks {
                         && homeArtwork.contains("reqToken != heroImageToken[0]")
                         && artworkResolver.contains("notifyHeroUnavailable(a, generation, requestSeq, token, artCb)"),
                 "Missing hero artwork falls back without displaying the previous title background");
-        check(HomeScreen.nextIdleShelfIndex(2, 3, false) == 0
-                        && HomeScreen.nextIdleShelfIndex(1, 4, true) == 3
-                        && HomeScreen.nextIdleShelfIndex(3, 4, true) == 1
-                        && HomeScreen.nextIdleShelfIndex(0, 1, false) == 0,
-                "Idle carousel wraps within its physical shelf row");
-        check(HomeScreen.IDLE_SHELF_ROTATION_MS == 10_000L,
-                "Idle carousel waits ten seconds");
         check(TvDoubanExtras.SHORT_PREVIEW == 3 && TvDoubanExtras.LONG_PREVIEW == 8,
                 "Long reviews preview eight entries while short comments stay compact");
         check(TvV17PosterCard.POSTER_CORNER_DP == 8,
@@ -127,16 +121,28 @@ public final class TvUxOptimizationChecks {
         }
     }
 
+    private static void testNoIdleFilmRotation() throws Exception {
+        String home = readJavaSource("HomeScreen.java");
+        String activity = readJavaSource("MainActivity.java");
+        check(!home.contains("idleShelfRotation")
+                        && !home.contains("rotateWithinShelf")
+                        && !activity.contains("resetIdleShelfRotation"),
+                "Home never schedules a timer to advance the selected film");
+        check(home.contains("homeTrailer.offer(item)")
+                        && home.contains("homeTrailer.onNavigationInput()"),
+                "Manual film changes still offer trailers and respect navigation debounce");
+    }
+
     private static void testLibraryCurveGeometry() throws Exception {
-        check(TvV17PosterCard.libraryCurveAngle(true, 0, 7, false) == 12f
-                        && TvV17PosterCard.libraryCurveAngle(true, 6, 7, false) == -12f
+        check(TvV17PosterCard.libraryCurveAngle(true, 0, 7, false) == 28f
+                        && TvV17PosterCard.libraryCurveAngle(true, 6, 7, false) == -28f
                         && TvV17PosterCard.libraryCurveAngle(true, 3, 7, false) == 0f,
-                "Shallow library curve has symmetric edges and a flat center");
+                "Enhanced library curve has symmetric edges and a flat center");
         for (int columns = 2; columns <= 16; columns++) {
             for (int column = 0; column < columns; column++) {
                 float angle = TvV17PosterCard.libraryCurveAngle(true, column, columns, false);
                 float mirror = TvV17PosterCard.libraryCurveAngle(true, columns - 1 - column, columns, false);
-                check(Math.abs(angle) <= 12.001f && Math.abs(angle + mirror) < 0.001f,
+                check(Math.abs(angle) <= 28.001f && Math.abs(angle + mirror) < 0.001f,
                         "Library curve stays bounded and symmetric");
             }
         }
@@ -145,15 +151,19 @@ public final class TvUxOptimizationChecks {
                         && TvV17PosterCard.libraryCurveAngle(true, 0, 1, false) == 0f
                         && TvV17PosterCard.libraryCurveAngle(true, -1, 7, false) == 0f,
                 "Focused, disabled, single-column and invalid cards remain flat");
+        check(TvV17PosterCard.libraryCurveYaw(28f, 0f, false) == 28f
+                        && TvV17PosterCard.libraryCurveYaw(-28f, 0.5f, false) == -14f
+                        && TvV17PosterCard.libraryCurveYaw(28f, 1f, false) == 0f
+                        && TvV17PosterCard.libraryCurveYaw(28f, 0f, true) == 0f
+                        && TvV17PosterCard.libraryCurveYaw(28f, -1f, false) == 28f
+                        && TvV17PosterCard.libraryCurveYaw(28f, 2f, false) == 0f,
+                "Poster yaw follows the existing focus spring and clamps overshoot");
         check(!Arrays.asList(Prefs.KEYS).contains(Prefs.TV_LIBRARY_CURVE),
                 "Experimental curve remains a local display preference");
     }
 
     private static void testHomeTrailerMetadata() throws Exception {
         check(TvHomeTrailer.DWELL_MS == 2000L, "Home trailer waits two seconds");
-        check(HomeScreen.idleShelfRotationMs(true) == 30_000L
-                        && HomeScreen.idleShelfRotationMs(false) == 10_000L,
-                "Home rotation uses 30 seconds with trailers and 10 seconds without");
         check(TvHomeTrailer.sameSelection("1234567", "1234567")
                         && !TvHomeTrailer.sameSelection("1234567", "7654321")
                         && !TvHomeTrailer.sameSelection("", ""),
