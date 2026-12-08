@@ -5,6 +5,11 @@ on:
     branches: [cinema-tv-layout]
     paths:
       - '.github/workflows/tv-preview-check.yml'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/HomeScreen.java'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/TvFeaturedLists.java'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/TvScrollView.java'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/TvRemoteTrace.java'
+      - 'android-tv/tests/TvUxOptimizationChecks.java'
   workflow_dispatch:
 
 permissions:

@@ -229,7 +229,7 @@ final class TvFeaturedLists {
             String title = (recommendation.withSession ? "猜你喜欢 · " : "豆瓣推荐 · ") + kind;
             home.buildCuratedShelf(shelf, title, "home-douban-suggestion:" + type,
                     fresh, cards, false);
-            a.gap(shelf, 18);
+            home.appendCuratedShelfGap(shelf, 18);
             if (cards.isEmpty()) {
                 parent.removeView(shelf);
                 return;
@@ -343,7 +343,7 @@ final class TvFeaturedLists {
                         rows.add(cards);
                         home.buildCuratedShelf(shelf, result.title, "home-user-list:" + result.id,
                                 videos, cards, false);
-                        a.gap(shelf, 18);
+                        home.appendCuratedShelfGap(shelf, 18);
                         exhausted = done;
                         if (more.hasFocus() && !cards.isEmpty()) {
                             cards.get(0).requestFocus();

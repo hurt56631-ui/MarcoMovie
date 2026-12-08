@@ -86,6 +86,19 @@ public final class TvUxOptimizationChecks {
         check(TvScrollView.fixedPosterTarget(360, 10, 180, 40, 8, 3000) == 0
                         && TvScrollView.fixedPosterTarget(360, 5000, 180, 40, 8, 3000) == 3000,
                 "Fixed poster anchor clamps at both content boundaries");
+        int gap = HomeScreen.FIXED_POSTER_ROW_GAP_DP;
+        check(gap == 26, "Fixed home section title and inner row share a 26dp gap");
+        for (int cardHeight : new int[] {112, 160, 180}) {
+            int pitch = cardHeight + gap;
+            int previous = -1;
+            for (int row = 0; row < 6; row++) {
+                int target = TvScrollView.fixedPosterTarget(240, gap + row * pitch,
+                        cardHeight, gap, 8, 3000);
+                check(target == row * pitch && (previous < 0 || target - previous == pitch),
+                        "Home anchor keeps constant pitch from first row across section boundaries");
+                previous = target;
+            }
+        }
     }
 
     private static void testThreeRowFullLibraryGeometry() {

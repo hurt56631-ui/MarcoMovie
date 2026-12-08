@@ -101,6 +101,7 @@ final class TvRemoteTrace {
 
     static void scroll(MainActivity a, View focused, int row, int target, int previous) {
         if (enabled(a)) AppLog.i("TvRemote", "row " + describe(focused)
-                + " top=" + row + " target=" + target + " oldGoal=" + previous);
+                + " top=" + row + " cardH=" + focused.getHeight() + " target=" + target
+                + " oldGoal=" + previous + " delta=" + (target - previous));
     }
 }

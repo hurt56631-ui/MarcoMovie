@@ -44,8 +44,16 @@ final class HomeScreen {
     HeroBackdropStageView heroBackdropStage;
     private View pinnedHero;
 
-    private boolean fixedHero() {
+    // Every physical poster row uses the same gap, including section boundaries.
+    // A section title occupies the gap instead of adding another vertical offset.
+    static final int FIXED_POSTER_ROW_GAP_DP = 26;
+
+    boolean fixedHero() {
         return recommendationOnly && fullBleedTvHero;
+    }
+
+    void appendCuratedShelfGap(LinearLayout parent, int normalGapDp) {
+        if (!fixedHero()) a.gap(parent, normalGapDp);
     }
 
     private final View.OnLayoutChangeListener fixedHeroClip =
@@ -1815,7 +1823,7 @@ final class HomeScreen {
         curatedHost.addView(curatedFirstShelfHost, new LinearLayout.LayoutParams(-1, -2));
         renderCuratedFirstShelfRow(catalog.hotMovies);
         if (curatedFirstShelfHost.getChildCount() > 0) {
-            a.gap(curatedHost, 18);
+            appendCuratedShelfGap(curatedHost, 18);
         }
         if (!catalog.hotDramas.isEmpty()) {
             // The regular hero and the first playable shelf are fully wired on the initial frame.
@@ -1863,7 +1871,7 @@ final class HomeScreen {
                         curatedDramaCards,
                         false);
             }
-            a.gap(curatedHost, fixedHero() ? 18 : 22);
+            appendCuratedShelfGap(curatedHost, 22);
         }
         int sy = a.scroll != null ? a.scroll.getScrollY() : 0;
         syncBackdropScrollState(sy);
@@ -2027,7 +2035,8 @@ final class HomeScreen {
         buildCuratedHistoryShelfBlock(historyCol, recent, false);
         splitRow.addView(historyCol, new LinearLayout.LayoutParams(-2, -2));
 
-        int cardW = Math.max(122, Math.min(156, posterWidth));
+        int cardW = fixedHero() ? curatedPosterWidth(doubleCuratedShelves())
+                : Math.max(122, Math.min(156, posterWidth));
         LinearLayout dividerCol = a.vertical();
         dividerCol.setGravity(Gravity.CENTER_HORIZONTAL);
         View dividerLine = new View(a);
@@ -2069,24 +2078,28 @@ final class HomeScreen {
             single(sub);
             header.addView(sub);
         }
-        parent.addView(header, new LinearLayout.LayoutParams(-2, -2));
-        a.gap(parent, 10);
+        parent.addView(header, new LinearLayout.LayoutParams(-2,
+                fixedHero() ? a.dp(FIXED_POSTER_ROW_GAP_DP) : -2));
+        appendCuratedShelfGap(parent, 10);
 
         LinearLayout strip = a.row();
         strip.setClipChildren(false);
         strip.setClipToPadding(false);
         int leftPad = fullBleedTvHero ? tvContentLeftPadPx : a.dp(2);
         int rightPad = standalone ? (fullBleedTvHero ? tvContentRightPadPx : a.dp(12)) : a.dp(10);
-        strip.setPadding(leftPad, a.dp(8), rightPad, a.dp(10));
+        strip.setPadding(leftPad, fixedHero() ? 0 : a.dp(8), rightPad,
+                fixedHero() ? 0 : a.dp(10));
         parent.addView(strip, new LinearLayout.LayoutParams(-2, -2));
 
-        int cardW = Math.max(122, Math.min(156, posterWidth));
-        int cardH = a.dp(cardW * 1.46f);
+        int cardW = fixedHero() ? curatedPosterWidth(doubleCuratedShelves())
+                : Math.max(122, Math.min(156, posterWidth));
+        int cardH = a.dp(cardW * (fixedHero() ? 1.5f : 1.46f));
         int radiusPx = a.dp(12);
         int count = Math.min(2, entries.size());
         for (int i = 0; i < count; i++) {
             final WatchHistory.Entry entry = entries.get(i);
             LinearLayout card = a.vertical();
+            if (fixedHero()) TvV17PosterCard.useLibraryFocusScale(card);
             TvV17PosterCard.padHomePoster(a, card, a.dp(cardW), cardH);
             card.setGravity(Gravity.CENTER_HORIZONTAL);
             card.setClipChildren(false);
@@ -3233,8 +3246,9 @@ final class HomeScreen {
         single(h);
         header.addView(h);
         // The poster itself opens the details; omit repetitive instructions.
-        parent.addView(header, new LinearLayout.LayoutParams(-1, fixedHero() ? a.dp(26) : -2));
-        a.gap(parent, 10);
+        parent.addView(header, new LinearLayout.LayoutParams(-1,
+                fixedHero() ? a.dp(FIXED_POSTER_ROW_GAP_DP) : -2));
+        appendCuratedShelfGap(parent, 10);
 
         final int shelfOverscanPx = a.dp(48);
         final int[] shelfRange = new int[] {Integer.MIN_VALUE, Integer.MIN_VALUE};
@@ -3317,7 +3331,8 @@ final class HomeScreen {
         strip.setClipChildren(false);
         strip.setClipToPadding(false);
         strip.setPadding(
-                leftPad, a.dp(8), fullBleedTvHero ? tvContentRightPadPx : a.dp(12), a.dp(10));
+                leftPad, fixedHero() ? 0 : a.dp(8),
+                fullBleedTvHero ? tvContentRightPadPx : a.dp(12), fixedHero() ? 0 : a.dp(10));
         hsv.addView(strip, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
         parent.addView(hsv, new LinearLayout.LayoutParams(-1, -2));
 
@@ -3511,8 +3526,8 @@ final class HomeScreen {
                             strip.addView(column, columnLp);
                             currentColumn[0] = column;
                         } else {
-                            // Same pitch as a section boundary (18 gap + 26 header + 10 gap).
-                            lp.topMargin = a.dp(fixedHero() ? 54 : 6);
+                            // Same physical gap as the next section's title band.
+                            lp.topMargin = a.dp(fixedHero() ? FIXED_POSTER_ROW_GAP_DP : 6);
                         }
                         currentColumn[0].addView(card, lp);
                     } else {
