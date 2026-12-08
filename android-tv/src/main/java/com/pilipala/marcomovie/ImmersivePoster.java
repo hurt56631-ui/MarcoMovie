@@ -3289,7 +3289,7 @@ final class ImmersivePoster extends FrameLayout {
         return 0.0;
     }
 
-    private static String fetchDoubanRexxarJson(String kind, String subjectId, int timeoutMs) {
+    static String fetchDoubanRexxarJson(String kind, String subjectId, int timeoutMs) {
         if (kind == null || kind.isEmpty() || subjectId == null || subjectId.isEmpty()) return null;
         String cacheKey = kind + ":" + subjectId;
         String cached = DOUBAN_REXXAR_JSON_CACHE.get(cacheKey);

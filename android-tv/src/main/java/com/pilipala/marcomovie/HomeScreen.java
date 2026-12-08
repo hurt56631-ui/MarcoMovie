@@ -43,6 +43,7 @@ final class HomeScreen {
     View curatedHeroBtn;
     int curatedHeroHeightPx;
     HeroBackdropStageView heroBackdropStage;
+    private TvHomeTrailer homeTrailer;
     private View pinnedHero;
 
     // Every physical poster row uses the same gap, including section boundaries.
@@ -264,6 +265,10 @@ final class HomeScreen {
         if (!fixedHero() || !active() || a.current == null
                 || a.current.retainedHome != this || retainedRoot == null
                 || !retainedRoot.isAttachedToWindow()) return;
+        if (homeTrailer != null && homeTrailer.busy()) {
+            resetIdleShelfRotation();
+            return;
+        }
         if (retainedRoot.hasWindowFocus() && !hasModalDialogOpen()
                 && !a.isOwnModalDialogShowing() && !navigationBusy
                 && !a.isRecentlyInteracting(IDLE_SHELF_ROTATION_MS)) {
@@ -308,6 +313,7 @@ final class HomeScreen {
 
     private void beginNavigation() {
         if (!a.isTvDevice() || !active()) return;
+        if (homeTrailer != null) homeTrailer.stop();
         navigationUntil = android.os.SystemClock.uptimeMillis() + NAVIGATION_QUIET_MS;
         if (navigationBusy) return;
         navigationBusy = true;
@@ -1466,6 +1472,7 @@ final class HomeScreen {
             }
         }
         resetIdleShelfRotation();
+        if (homeTrailer != null) homeTrailer.resume();
         return true;
     }
 
@@ -2417,6 +2424,10 @@ final class HomeScreen {
     }
 
     private void detachBackdropStageFromRoot() {
+        if (homeTrailer != null) {
+            homeTrailer.dispose();
+            homeTrailer = null;
+        }
         if (heroBackdropStage != null) {
             android.view.ViewParent p = heroBackdropStage.getParent();
             if (p instanceof android.view.ViewGroup) {
@@ -2497,6 +2508,21 @@ final class HomeScreen {
         heroAmbientPlaceholder = placeholder;
         heroArt = cover;
         heroFeatherScrim = scrim;
+        if (fixedHero()) {
+            homeTrailer =
+                    new TvHomeTrailer(
+                            a,
+                            stage,
+                            cover,
+                            () ->
+                                    active()
+                                            && fixedHero()
+                                            && a.current != null
+                                            && a.current.home
+                                            && !navigationBusy
+                                            && !hasModalDialogOpen()
+                                            && !a.isOwnModalDialogShowing());
+        }
     }
 
     private void fadeOutHeroPlaceholder() {
@@ -2523,6 +2549,7 @@ final class HomeScreen {
     }
 
     private void cancelHeroPreview() {
+        if (homeTrailer != null) homeTrailer.stop();
         heroPreviewToken[0]++;
         if (pendingHeroPreview != null) {
             a.ui.removeCallbacks(pendingHeroPreview);
@@ -2661,6 +2688,7 @@ final class HomeScreen {
         }
         activeHeroDisplayKey = nextKey;
         heroPreviewActive = isPreview;
+        if (homeTrailer != null) homeTrailer.offer(item);
 
         String heroSub = TvArtisticTitleView.extractEnglishSubtitle(item);
         ImmersivePoster.ArtworkBundle cachedArt = ImmersivePoster.peekMemoryArtwork(item);
