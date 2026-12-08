@@ -2730,7 +2730,7 @@ final class TvV17DetailScreen {
         int limit = Math.min(12, members.size());
         for (int i = 0; i < limit; i++) {
             LinearLayout card = buildCastCard(members.get(i), i);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(host.dp(88), -2);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(host.dp(104), -2);
             if (i > 0) lp.leftMargin = host.dp(18);
             castRow.addView(card, lp);
         }
@@ -2778,7 +2778,7 @@ final class TvV17DetailScreen {
         card.setClipToPadding(false);
         card.setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4));
 
-        int avatarPx = host.dp(58);
+        int avatarPx = host.dp(76);
         final FrameLayout avatarFrame = new FrameLayout(host);
         int accent = castAvatarAccent(safeName);
         GradientDrawable monogramBg = new GradientDrawable();
@@ -2796,7 +2796,7 @@ final class TvV17DetailScreen {
 
         String initial =
                 safeName.isEmpty() ? "?" : safeName.substring(0, Math.min(1, safeName.length()));
-        TextView monogram = host.text(initial, 19, 0xf0ffffff);
+        TextView monogram = host.text(initial, 23, 0xf0ffffff);
         monogram.setTypeface(null, Typeface.BOLD);
         monogram.setGravity(Gravity.CENTER);
         avatarFrame.addView(monogram, new FrameLayout.LayoutParams(-1, -1));

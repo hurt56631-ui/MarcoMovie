@@ -23,6 +23,7 @@ import android.widget.TextView;
 /** Presentation only: callers own image loading, identity, actions and focus restoration. */
 final class TvV17PosterCard {
     static final float FOCUS_SCALE = 1.064f;
+    static final int POSTER_CORNER_DP = 8;
     private static final int IDLE_TITLE_COLOR = 0xff949fb0;
     private static final int FOCUSED_TITLE_COLOR = 0xfff5f5f7;
     private static final int TAG_POSTER_VIEW = 0x5f505354; // "PST"
@@ -256,7 +257,7 @@ final class TvV17PosterCard {
     static void artwork(MainActivity a, ImageView art) {
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setBackground(
-                TvV17Surface.rounded(TvV17Theme.CARD_PLACEHOLDER, a.dp(12), Color.TRANSPARENT, 0));
+                TvV17Surface.rounded(TvV17Theme.CARD_PLACEHOLDER, a.dp(POSTER_CORNER_DP), Color.TRANSPARENT, 0));
         art.setClipToOutline(true);
     }
 
@@ -367,7 +368,7 @@ final class TvV17PosterCard {
     }
 
     static void focus(MainActivity a, View card, TextView title, boolean focused) {
-        focus(a, card, title, focused, 12);
+        focus(a, card, title, focused, POSTER_CORNER_DP);
     }
 
     static void focus(MainActivity a, View card, TextView title, boolean focused, int cornerDp) {

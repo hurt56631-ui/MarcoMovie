@@ -332,9 +332,6 @@ final class TvDoubanDiscovery {
             rows.add(chips(a, a.body, "db-type", "形式", TYPES, query.type, i -> {
                 query.type = i; reload(a, screen, query, 0, "db-type:" + i);
             }));
-            rows.add(chips(a, a.body, "db-sort", "排序", SORTS, query.sort, i -> {
-                query.sort = i; reload(a, screen, query, 0, "db-sort:" + i);
-            }));
             rows.add(chips(a, a.body, "db-genre", "类型", GENRES, query.genre, i -> {
                 query.genre = i; reload(a, screen, query, 0, "db-genre:" + i);
             }));
@@ -352,6 +349,9 @@ final class TvDoubanDiscovery {
                 reload(a, screen, query, 0, "db-reset");
             }));
             rows.add(scoreRow);
+            rows.add(chips(a, a.body, "db-sort", "排序", SORTS, query.sort, i -> {
+                query.sort = i; reload(a, screen, query, 0, "db-sort:" + i);
+            }));
         }
         wireRows(a, rows);
         final LinearLayout last = rows.get(rows.size() - 1);
