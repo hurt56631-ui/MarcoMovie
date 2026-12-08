@@ -34,10 +34,6 @@ final class TvFeaturedLists {
                 }
             };
     private static long cacheDay = -1;
-    private static long suggestionRevision = Long.MIN_VALUE;
-    private static final long[] SUGGESTION_TIMES = new long[2];
-    private static final TvDoubanAccount.Suggestions[] SUGGESTIONS =
-            new TvDoubanAccount.Suggestions[2];
     private static final Map<String, List<TvUserListData.ListInfo>> DISCOVERY = new LinkedHashMap<>();
     private static final String[] HOME_CATEGORIES = {
         "all", "selected", "high_score", "classical", "dark_horse", "prize",
@@ -77,29 +73,6 @@ final class TvFeaturedLists {
         return result;
     }
 
-    // IO-thread confined, memory-only, one entry per type and account revision.
-    // No user credentials or personalized response are written into the public cache.
-    private static TvDoubanAccount.Suggestions suggestions(
-            android.content.Context context, int type, long revision) {
-        if (suggestionRevision != revision) {
-            suggestionRevision = revision;
-            java.util.Arrays.fill(SUGGESTION_TIMES, 0L);
-            java.util.Arrays.fill(SUGGESTIONS, null);
-        }
-        long now = android.os.SystemClock.elapsedRealtime();
-        TvDoubanAccount.Suggestions hit = SUGGESTIONS[type];
-        if (hit != null && now - SUGGESTION_TIMES[type] < 15 * 60 * 1000L) return hit;
-        TvDoubanAccount.Suggestions result = TvDoubanAccount.homeSuggestions(context, type == 0, 12);
-        List<Cms.Video> limited = new ArrayList<>(
-                result.items.subList(0, Math.min(12, result.items.size())));
-        result = new TvDoubanAccount.Suggestions(limited, result.withSession);
-        if (TvDoubanAccount.revision(context) == revision && !limited.isEmpty()) {
-            SUGGESTIONS[type] = result;
-            SUGGESTION_TIMES[type] = now;
-        }
-        return result;
-    }
-
     /** Build one shelf only when the viewer approaches the existing end of the home feed.
      * The original HomeScreen poster renderer handles focus, artwork and viewport visibility. */
     static final class HomeFeed {
@@ -115,13 +88,6 @@ final class TvFeaturedLists {
         final long day = System.currentTimeMillis() / DAY;
         int categoryIndex, failures;
         boolean loading, exhausted;
-        final List<LinearLayout> suggestionHosts = new ArrayList<>();
-        final List<List<View>> suggestionRows = new ArrayList<>();
-        final java.util.Set<String> suggestedIds = new java.util.HashSet<>();
-        long accountRevision = Long.MIN_VALUE;
-        int suggestionIndex;
-        final android.content.SharedPreferences.OnSharedPreferenceChangeListener accountListener;
-        boolean observingAccount;
         long retryAfter;
         int nextPage;
         String currentCategory;
@@ -138,8 +104,7 @@ final class TvFeaturedLists {
             footer.setGravity(Gravity.CENTER);
             more = a.button("加载更多精选片单", "home-user-lists-more", () -> {
                 if (loading) return;
-                syncAccount();
-                if (exhausted && suggestionIndex >= 2) {
+                if (exhausted) {
                     a.open(new MainActivity.Screen(() -> show(a)), true);
                     return;
                 }
@@ -152,93 +117,11 @@ final class TvFeaturedLists {
             a.addButton(footer, more);
             a.addButton(footer, all);
             parent.addView(footer, new LinearLayout.LayoutParams(-1, a.dp(58)));
-            accountListener = (prefs, key) -> {
-                // Both account and revision are published by one apply(); a late account
-                // save after returning home must invalidate the old visible shelf too.
-                if (valid() && accountRevision != TvDoubanAccount.revision(a)) {
-                    syncAccount();
-                    maybeLoad();
-                }
-            };
-            parent.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                @Override public void onViewAttachedToWindow(View v) { observeAccount(); }
-                @Override public void onViewDetachedFromWindow(View v) {
-                    if (observingAccount) TvDoubanAccount.unwatchRevision(a, accountListener);
-                    observingAccount = false;
-                }
-            });
-            if (parent.isAttachedToWindow()) observeAccount();
-        }
-
-        private void observeAccount() {
-            if (!observingAccount) {
-                observingAccount = true;
-                TvDoubanAccount.watchRevision(a, accountListener);
-            }
         }
 
         View first() {
             for (List<View> row : rows) if (!row.isEmpty()) return row.get(0);
             return more;
-        }
-
-        // Also runs when the original home tree is reattached after account configuration.
-        private void syncAccount() {
-            long current = TvDoubanAccount.revision(a);
-            if (current == accountRevision) return;
-            accountRevision = current;
-            suggestionIndex = 0;
-            suggestedIds.clear();
-            boolean removedFocus = false;
-            for (LinearLayout shelf : suggestionHosts) {
-                removedFocus |= shelf.hasFocus();
-                parent.removeView(shelf);
-            }
-            rows.removeAll(suggestionRows);
-            suggestionHosts.clear();
-            suggestionRows.clear();
-            home.wireNavigation();
-            if (removedFocus) first().requestFocus();
-        }
-
-        private List<Cms.Video> filterSuggestions(List<Cms.Video> items) {
-            java.util.Set<String> excluded = new java.util.HashSet<>(suggestedIds);
-            if (home.curatedCatalog != null) {
-                for (Cms.Video v : home.curatedCatalog.hotMovies) excluded.add(v.doubanId);
-                for (Cms.Video v : home.curatedCatalog.hotDramas) excluded.add(v.doubanId);
-            }
-            List<Cms.Video> fresh = new ArrayList<>();
-            for (Cms.Video item : items) {
-                if (item != null && excluded.add(item.doubanId)) fresh.add(item);
-            }
-            return fresh;
-        }
-
-        private void appendSuggestion(int type, TvDoubanAccount.Suggestions recommendation, boolean forced) {
-            List<Cms.Video> fresh = filterSuggestions(recommendation.items);
-            if (fresh.isEmpty()) return;
-            for (Cms.Video item : fresh) suggestedIds.add(item.doubanId);
-            LinearLayout shelf = a.vertical();
-            shelf.setClipChildren(false);
-            shelf.setClipToPadding(false);
-            // Movie recommendations, then TV recommendations, then selected public lists.
-            int index = suggestionRows.size();
-            parent.addView(shelf, index, new LinearLayout.LayoutParams(-1, -2));
-            List<View> cards = new ArrayList<>();
-            String kind = type == 0 ? "电影" : "剧集";
-            String title = (recommendation.withSession ? "猜你喜欢 · " : "豆瓣推荐 · ") + kind;
-            home.buildCuratedShelf(shelf, title, "home-douban-suggestion:" + type,
-                    fresh, cards, false);
-            home.appendCuratedShelfGap(shelf, 18);
-            if (cards.isEmpty()) {
-                parent.removeView(shelf);
-                return;
-            }
-            suggestionHosts.add(shelf);
-            suggestionRows.add(cards);
-            rows.add(index, cards);
-            home.wireNavigation();
-            if (forced && more.hasFocus()) cards.get(0).requestFocus();
         }
 
         boolean valid() {
@@ -249,7 +132,6 @@ final class TvFeaturedLists {
         void maybeLoad() {
             // Post until layout has real coordinates; no startup work while the footer is off-screen.
             if (valid() && a.scroll != null) {
-                syncAccount();
                 if (a.scroll.getHeight() <= 0 || footer.getHeight() <= 0) {
                     footer.postDelayed(() -> maybeLoad(false), 240);
                 } else maybeLoad(false);
@@ -258,45 +140,15 @@ final class TvFeaturedLists {
 
         private void maybeLoad(boolean forced) {
             if (!valid() || a.scroll == null) return;
-            syncAccount();
-            boolean wantSuggestion = suggestionIndex < 2;
-            if (loading || (!wantSuggestion && exhausted)
-                    || (!forced && (home.isNavigating()
-                        || (!wantSuggestion && android.os.SystemClock.uptimeMillis() < retryAfter)))) return;
+            if (loading || exhausted || (!forced && (home.isNavigating()
+                    || android.os.SystemClock.uptimeMillis() < retryAfter))) return;
             if (!forced) {
                 int[] f = new int[2], v = new int[2];
-                // Fetch at the insertion boundary, not the end of already loaded public lists.
-                View boundary = wantSuggestion && suggestionRows.size() < parent.getChildCount()
-                        ? parent.getChildAt(suggestionRows.size()) : footer;
-                boundary.getLocationOnScreen(f);
+                footer.getLocationOnScreen(f);
                 a.scroll.getLocationOnScreen(v);
-                if (boundary.getHeight() <= 0 || f[1] > v[1] + a.scroll.getHeight() + a.dp(220)) return;
+                if (footer.getHeight() <= 0 || f[1] > v[1] + a.scroll.getHeight() + a.dp(220)) return;
             }
             loading = true;
-            if (wantSuggestion) {
-                final int type = suggestionIndex;
-                final long revision = accountRevision;
-                more.setText("正在加载豆瓣推荐…");
-                IO.execute(() -> {
-                    TvDoubanAccount.Suggestions recommended = suggestions(a.getApplicationContext(), type, revision);
-                    a.ui.post(() -> {
-                        loading = false;
-                        if (!valid()) return;
-                        syncAccount();
-                        if (revision != accountRevision) {
-                            more.setText("加载更多精选片单");
-                            maybeLoad(false);
-                            return;
-                        }
-                        suggestionIndex = type + 1;
-                        appendSuggestion(type, recommended, forced);
-                        more.setText("加载更多精选片单");
-                        // Preserve focus while the next request is gated by its own visible boundary.
-                        parent.post(() -> maybeLoad(false));
-                    });
-                });
-                return;
-            }
             more.setText("正在加载精选片单…");
             IO.execute(() -> {
                 TvUserListData.ListInfo selected = null;
@@ -551,10 +403,18 @@ final class TvFeaturedLists {
             this.above = above;
             this.pages = pages;
             float density = a.getResources().getDisplayMetrics().density;
-            cols = Math.max(4, Math.min(8, (int)(a.windowWidth() / density / 132)));
-            w = Math.max(a.dp(64), (a.windowWidth() - parent.getPaddingLeft()
-                    - parent.getPaddingRight() - a.dp(120)) / cols - a.dp(12));
-            h = Math.max(a.dp(92), Math.min(a.dp(190), Math.round(w * 1.46f)));
+            int usableWidth = Math.max(1, a.windowWidth() - a.body.getPaddingLeft()
+                    - a.body.getPaddingRight() - parent.getPaddingLeft() - parent.getPaddingRight());
+            int viewportHeight = a.scroll.getHeight() > 0 ? a.scroll.getHeight() : a.windowHeight();
+            int maxArt = threeRowArtHeightPx(viewportHeight, a.dp(4), a.dp(24), a.dp(10));
+            int maxWidth = Math.max(1, Math.round(maxArt / 1.46f));
+            int normalCols = Math.max(4, Math.min(8, (int)(a.windowWidth() / density / 132)));
+            cols = a.isTvDevice() && !a.isPortrait()
+                    ? Math.max(normalCols, Math.min(10, (int) Math.ceil(usableWidth / (float) (maxWidth + a.dp(20)))))
+                    : normalCols;
+            int slotWidth = Math.max(1, usableWidth / cols - a.dp(16));
+            w = a.isTvDevice() && !a.isPortrait() ? Math.min(slotWidth, maxWidth) : slotWidth;
+            h = Math.max(1, Math.min(a.dp(190), Math.round(w * 1.46f)));
             parent.addView(pages);
             viewport = a.scroll;
             parent.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -571,6 +431,12 @@ final class TvFeaturedLists {
                 }
             });
             observeArtwork();
+        }
+
+        static int threeRowArtHeightPx(int viewport, int minimum, int title, int gap) {
+            int height = Math.max(1, viewport / 3 - title - 2 * minimum - gap);
+            while (height > 1 && 3L * (TvV17PosterCard.homeCardHeightPx(height, minimum, title, false) + gap) > viewport) height--;
+            return height;
         }
 
         private void observeArtwork() {
@@ -686,18 +552,19 @@ final class TvFeaturedLists {
             card.setContentDescription(item.title);
             card.setClipChildren(false);
             card.setClipToPadding(false);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
             TvV17PosterCard.padHomePoster(a, card, w, h);
             FrameLayout wrap = new FrameLayout(a);
             ImageView art = new ImageView(a);
             TvV17PosterCard.artwork(a, art);
             wrap.addView(art, new FrameLayout.LayoutParams(-1, -1));
             TvV17PosterCard.attachDoubanBadge(a, wrap, item);
-            card.addView(wrap, new LinearLayout.LayoutParams(-1, h));
+            card.addView(wrap, new LinearLayout.LayoutParams(w, h));
             TextView title = a.text(item.title, 13, MainActivity.WHITE);
             title.setSingleLine(true);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             title.setPadding(a.dp(2), a.dp(6), a.dp(2), 0);
-            card.addView(title);
+            card.addView(title, new LinearLayout.LayoutParams(w, a.dp(24)));
             TvV17PosterCard.focus(a, card, title, false);
             card.setOnFocusChangeListener((v, focused) -> {
                 TvV17PosterCard.focus(a, card, title, focused);

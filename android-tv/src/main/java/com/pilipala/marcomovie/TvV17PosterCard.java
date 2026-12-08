@@ -49,6 +49,12 @@ final class TvV17PosterCard {
         return (int) Math.ceil(restingPixels * (double) FOCUS_SCALE);
     }
 
+    static int homeCardHeightPx(int artHeight, int minimum, int titleHeight, boolean libraryScale) {
+        float scale = libraryScale ? LIBRARY_FOCUS_SCALE : FOCUS_SCALE;
+        int top = Math.max(minimum, (int) Math.ceil(artHeight * (scale - 1f) * 0.5f) + 1);
+        return artHeight + top + minimum + titleHeight;
+    }
+
     /** Keep the lifted bitmap inside the card's own compositing bounds while pressed. */
     static void padHomePoster(MainActivity a, View card, int artWidth, int artHeight) {
         int minimum = a.dp(4);

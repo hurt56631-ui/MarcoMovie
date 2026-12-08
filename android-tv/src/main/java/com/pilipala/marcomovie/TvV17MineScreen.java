@@ -227,14 +227,7 @@ final class TvV17MineScreen {
                     () -> a.open(new MainActivity.Screen(a::settings), true))
         };
 
-        // Account access is opt-in and absent from the isolated privacy space.
-        java.util.List<View> visibleTiles = new java.util.ArrayList<>(java.util.Arrays.asList(baseTiles));
-        if (!a.privateMode) {
-            visibleTiles.add(4, buildActionTile(
-                    ICON_CLOUD, 0xff4ade80, "豆瓣账户", "我看 · 观影推荐",
-                    "mine-douban", () -> TvDoubanAccount.open(a)));
-        }
-        final View[] tiles = visibleTiles.toArray(new View[0]);
+        final View[] tiles = baseTiles;
 
         final int minimum = a.dp(144);
         final int gap = a.dp(10);

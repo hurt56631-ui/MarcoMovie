@@ -9,6 +9,9 @@ on:
       - 'android-tv/src/main/java/com/pilipala/marcomovie/TvFeaturedLists.java'
       - 'android-tv/src/main/java/com/pilipala/marcomovie/TvScrollView.java'
       - 'android-tv/src/main/java/com/pilipala/marcomovie/TvRemoteTrace.java'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/TvV17DetailScreen.java'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/TvV17MineScreen.java'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/TvV17PosterCard.java'
       - 'android-tv/tests/TvUxOptimizationChecks.java'
   workflow_dispatch:
 

@@ -17,7 +17,7 @@ final class TvRemoteTrace {
         String tag = String.valueOf(view.getTag());
         return tag.startsWith("home-video:") || tag.startsWith("home-curated-")
                 && !tag.equals("home-curated-hero-play")
-                || tag.startsWith("home-user-list:") || tag.startsWith("home-douban-suggestion:")
+                || tag.startsWith("home-user-list:")
                 || tag.startsWith("user-video:") || tag.startsWith("detail-related-poster:");
     }
 
@@ -74,7 +74,7 @@ final class TvRemoteTrace {
         String position = "";
         // Public UI position only: do not log database IDs or provider identifiers.
         if (tag.startsWith("home-video:") || tag.startsWith("home-curated-")
-                || tag.startsWith("home-douban-suggestion:") || tag.startsWith("home-user-list:")) {
+                || tag.startsWith("home-user-list:")) {
             int last = tag.lastIndexOf(':');
             String tail = last < 0 ? "" : tag.substring(last + 1);
             if (tail.matches("[0-9]{1,5}")) position = "[" + tail + "]";

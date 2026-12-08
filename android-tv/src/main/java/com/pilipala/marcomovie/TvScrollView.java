@@ -293,9 +293,12 @@ final class TvScrollView extends ScrollView {
             if (rowTop != Integer.MIN_VALUE) {
                 boolean fixedHome = a.current != null && a.current.home
                         && a.current.retainedHome != null && a.current.retainedHome.fixedHero();
-                int preferredAnchor = a.dp(fixedHome ? HomeScreen.FIXED_POSTER_ROW_GAP_DP : 40);
+                String tag = String.valueOf(focused.getTag());
+                boolean fullGrid = tag.startsWith("user-video:") || tag.startsWith("home-video:");
+                // Never leave the previous row's title inside the top of a full-screen grid.
+                int preferredAnchor = a.dp(fixedHome ? HomeScreen.FIXED_POSTER_ROW_GAP_DP : fullGrid ? 0 : 40);
                 int target = fixedPosterTarget(getHeight(), rowTop, focused.getHeight(),
-                        preferredAnchor, a.dp(8), limit());
+                        preferredAnchor, fixedHome || fullGrid ? 0 : a.dp(8), limit());
                 if (goal != target || (motion == null && getScrollY() != target)) {
                     TvRemoteTrace.scroll(a, focused, rowTop, target, goal);
                     moveTo(target);

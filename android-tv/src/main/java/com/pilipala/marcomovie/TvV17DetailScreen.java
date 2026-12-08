@@ -779,9 +779,9 @@ final class TvV17DetailScreen {
         play.setSingleLine(true);
         play.setEllipsize(TextUtils.TruncateAt.END);
         play.setContentDescription(playLabel == null || playLabel.isEmpty() ? "播放" : playLabel);
-        play.setMinWidth(a.dp(60));
-        play.setMinimumWidth(a.dp(60));
-        play.setMaxWidth(a.dp(60));
+        play.setMinWidth(a.dp(100));
+        play.setMinimumWidth(a.dp(100));
+        play.setMaxWidth(a.dp(100));
         play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
         play.setPadding(0, 0, 0, 0);
         styleCinemaPlay(false);
@@ -795,7 +795,7 @@ final class TvV17DetailScreen {
                     }
                     styleCinemaPlay(focused);
                 });
-        buttonsRow.addView(play, new LinearLayout.LayoutParams(a.dp(60), a.dp(46)));
+        buttonsRow.addView(play, new LinearLayout.LayoutParams(a.dp(100), a.dp(46)));
 
         favorite = a.button("♡", "detail-favorite", actions::favorite);
         favorite.setId(View.generateViewId());
@@ -2850,7 +2850,24 @@ final class TvV17DetailScreen {
     }
 
     private void styleCinemaPlay(boolean focused) {
-        styleCinemaIcon(play, heroRetriesSource ? "retry" : "play", focused, false);
+        FocusMotion.unclipAncestors(play);
+        play.setText(heroRetriesSource ? "重试" : "播放");
+        play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        play.setTextColor(0xfff5f5f7);
+        play.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        play.setBackground(null);
+        play.setPadding(host.dp(2), 0, 0, 0);
+        play.setCompoundDrawablePadding(host.dp(9));
+        CinemaIcon icon = new CinemaIcon(heroRetriesSource ? "retry" : "play",
+                focused ? 0xff389cf5 : 0xff1676d2, 0xffffffff, false);
+        int size = host.dp(40);
+        icon.setBounds(0, 0, size, size);
+        play.setCompoundDrawables(icon, null, null, null);
+        play.setElevation(0);
+        play.setAlpha(play.isEnabled() ? 1f : .5f);
+        play.animate().scaleX(focused && !host.reduced ? 1.06f : 1f)
+                .scaleY(focused && !host.reduced ? 1.06f : 1f)
+                .setDuration(host.reduced ? 0 : 120).start();
     }
 
     private void styleCinemaIcon(Button button, String kind, boolean focused, boolean selected) {
@@ -2860,9 +2877,8 @@ final class TvV17DetailScreen {
         button.setBackground(null);
         button.setPadding(0, 0, 0, 0);
         button.setCompoundDrawablePadding(0);
-        // Transparent surface, a colored play glyph and focus by scale/brightness only.
-        int ink = selected ? 0xffff6b63 : focused ? 0xff83c8ff
-                : "play".equals(kind) || "retry".equals(kind) ? 0xffa8d4ff : 0xddeef2f7;
+        // Secondary actions remain transparent and neutral; blue belongs only to playback.
+        int ink = selected ? 0xffff6b63 : focused ? 0xffffffff : 0xddeef2f7;
         CinemaIcon icon = new CinemaIcon(kind, 0, ink, selected);
         int size = host.dp(button == play ? 40 : 27);
         icon.setBounds(0, 0, size, size);

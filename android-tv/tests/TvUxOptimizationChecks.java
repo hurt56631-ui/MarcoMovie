@@ -86,6 +86,13 @@ public final class TvUxOptimizationChecks {
         check(TvScrollView.fixedPosterTarget(360, 10, 180, 40, 8, 3000) == 0
                         && TvScrollView.fixedPosterTarget(360, 5000, 180, 40, 8, 3000) == 3000,
                 "Fixed poster anchor clamps at both content boundaries");
+        for (int viewport : new int[] {400, 540, 720, 960, 1080}) {
+            int h = TvFeaturedLists.FilmGrid.threeRowArtHeightPx(viewport, 4, 24, 10);
+            int row = TvV17PosterCard.homeCardHeightPx(h, 4, 24, false) + 10;
+            check(3 * row <= viewport, "Three discovery rows including titles fit the viewport");
+            check(TvScrollView.fixedPosterTarget(viewport, 2 * row, row - 10, 0, 0, 5000) == 2 * row,
+                    "Full grid aligns selected row at the top without exposing the previous title");
+        }
         int gap = HomeScreen.FIXED_POSTER_ROW_GAP_DP;
         check(gap == 26, "Fixed home section title and inner row share a 26dp gap");
         for (int cardHeight : new int[] {112, 160, 180}) {

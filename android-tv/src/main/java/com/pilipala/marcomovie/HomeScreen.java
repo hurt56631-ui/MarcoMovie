@@ -64,6 +64,8 @@ final class HomeScreen {
         if (!(a.scroll.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
         FrameLayout.LayoutParams viewport = (FrameLayout.LayoutParams) a.scroll.getLayoutParams();
         viewport.topMargin = hero == null ? 0 : height;
+        viewport.height = hero == null ? -1 : Math.min(Math.max(1, a.windowHeight() - height),
+                fixedHomeViewportHeightPx());
         a.scroll.setLayoutParams(viewport);
         a.scroll.removeOnLayoutChangeListener(fixedHeroClip);
         if (hero == null) {
@@ -2617,13 +2619,15 @@ final class HomeScreen {
                 item.title, heroSub, item.year, cachedArt != null ? cachedArt.logoUrl : "");
         if (heroMetaTv != null) {
             String meta = formatCuratedHeroMeta(item);
-            if (meta.isEmpty() && item.remarks != null && !item.remarks.trim().isEmpty()) {
+            // The compact home hero should not repeat the poster badge or source remarks.
+            if (!fixedHero() && meta.isEmpty() && item.remarks != null && !item.remarks.trim().isEmpty()) {
                 meta = item.remarks.trim();
             }
             heroMetaTv.setText(meta);
+            heroMetaRow.setVisibility(fixedHero() && meta.isEmpty() ? View.GONE : View.VISIBLE);
         }
         if (heroScorePill != null) {
-            if (item.doubanScore != null && !item.doubanScore.isEmpty()) {
+            if (!fixedHero() && item.doubanScore != null && !item.doubanScore.isEmpty()) {
                 heroScorePill.setText("评分 " + item.doubanScore);
                 heroScorePill.setVisibility(View.VISIBLE);
             } else {
@@ -2866,8 +2870,10 @@ final class HomeScreen {
         final TextView eyebrow = a.text("首页推荐 · 近期热门", 12f, 0xdceef4ff);
         eyebrow.setTypeface(null, Typeface.BOLD);
         UiCompat.setShadowLayer(eyebrow, a.dp(6), 0, a.dp(1), 0xb0000000);
-        info.addView(eyebrow);
-        a.gap(info, 5);
+        if (!fixedHero()) {
+            info.addView(eyebrow);
+            a.gap(info, 5);
+        }
 
         boolean compactHero = fullBleedTvHero && winHDp <= 470;
         int logoMaxW = fullBleedTvHero ? (compactHero ? 400 : 480) : 360;
@@ -2899,7 +2905,7 @@ final class HomeScreen {
         scorePill.setBackground(a.bg(0xf2f5f5f7, 8));
         LinearLayout.LayoutParams scoreLp = new LinearLayout.LayoutParams(-2, -2);
         scoreLp.leftMargin = a.dp(10);
-        metaRow.addView(scorePill, scoreLp);
+        if (!fixedHero()) metaRow.addView(scorePill, scoreLp);
         info.addView(metaRow, new LinearLayout.LayoutParams(-2, -2));
         a.gap(info, 6);
 
@@ -2975,11 +2981,11 @@ final class HomeScreen {
                             tvLeftDock && curatedHeroIndex <= 0 ? "◀ 导航  ·  ▶ 切换热门" : "◀ ▶ 切换热门");
                 };
 
-        heroEyebrowView = eyebrow;
+        heroEyebrowView = fixedHero() ? null : eyebrow;
         heroArtisticTitle = artisticTitle;
         heroMetaRow = metaRow;
         heroMetaTv = metaTv;
-        heroScorePill = scorePill;
+        heroScorePill = fixedHero() ? null : scorePill;
         heroDescTv = descTv;
         heroDotsRow = dotsRow;
         heroSwipeHint = swipeHint;
@@ -3215,7 +3221,21 @@ final class HomeScreen {
     }
 
     private int curatedPosterWidth(boolean twoRows) {
-        return fixedHero() ? libraryPosterWidth : curatedShelfPosterWidthDp(posterWidth, twoRows);
+        if (!fixedHero()) return curatedShelfPosterWidthDp(posterWidth, twoRows);
+        int available = Math.max(1, a.windowHeight() - heroItemHeightPx());
+        if (curatedHeroHeightPx <= 0) return libraryPosterWidth;
+        int width = libraryPosterWidth;
+        while (width > 1 && a.dp(FIXED_POSTER_ROW_GAP_DP)
+                + TvV17PosterCard.homeCardHeightPx(a.dp(width * 1.5f), a.dp(4), a.dp(26), true)
+                > available) width--;
+        return width;
+    }
+
+    private int fixedHomeViewportHeightPx() {
+        int artHeight = a.dp(curatedPosterWidth(doubleCuratedShelves()) * 1.5f);
+        int cardHeight = TvV17PosterCard.homeCardHeightPx(artHeight, a.dp(4), a.dp(26), true);
+        // Exactly one complete row and its title; the next title stays outside the viewport.
+        return a.dp(FIXED_POSTER_ROW_GAP_DP) + cardHeight;
     }
 
     private int curatedShelfHeightEstimateDp() {
@@ -4734,7 +4754,7 @@ final class HomeScreen {
 
     static int fullLibraryPosterCapDp(int viewportHeightDp) {
         int rowBudget = Math.max(0, viewportHeightDp - 48) / 3;
-        return Math.max(36, (int) ((rowBudget - FULL_LIBRARY_ROW_CHROME_DP) / 1.5f));
+        return Math.max(1, (int) ((rowBudget - FULL_LIBRARY_ROW_CHROME_DP) / (1.5f * 1.06f)));
     }
 
     static int fullLibraryColumns(float widthDp, int posterCap, int originalColumns) {
