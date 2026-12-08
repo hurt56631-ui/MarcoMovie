@@ -1616,14 +1616,22 @@ public final class MpvPlayer extends MoviePlayer {
 
     @Override
     public void addExternalSubtitle(Uri subtitle, String name, String mime) {
-        onMain(
-                () -> {
-                    checkState();
-                    if (subtitle != null) {
-                        MPVLib.command(new String[] {"sub-add", subtitle.toString(), "select"});
-                    }
-                    return null;
-                });
+        if (subtitle == null || released || !initialized) return;
+        final int generation = trackGeneration;
+        final String source = "file".equals(subtitle.getScheme()) ? subtitle.getPath() : subtitle.toString();
+        LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
+            if (released || generation != trackGeneration) return;
+            try {
+                MPVLib.command(new String[] {"sub-add", source, "select", name});
+            } catch (RuntimeException error) {
+                AppLog.w("MpvPlayer", "Unable to load external subtitle", error);
+            }
+            main.post(this::refreshTrackSnapshot);
+        });
+    }
+
+    java.util.concurrent.Future<?> temporarySubtitleReleaseFuture() {
+        return pendingNativeDestroy;
     }
 
     @Override

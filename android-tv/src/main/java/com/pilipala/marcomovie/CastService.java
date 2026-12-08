@@ -108,6 +108,7 @@ final class CastService implements Closeable {
     final Bridge bridge;
     final ServerSocket httpSocket;
     final String webCastPath;
+    volatile SubtitlePush.Receiver subtitleReceiver;
     volatile boolean closed;
     private final AtomicBoolean closeOnce = new AtomicBoolean(false);
 
@@ -664,6 +665,10 @@ final class CastService implements Closeable {
                 }
             }
 
+            if (reqPath.startsWith("/subtitle/")) {
+                serveSubtitlePush(s, method, reqPath, headers, in, out);
+                return;
+            }
             if (reqPath.startsWith("/dlna/")) {
                 serveDlna(s, method, reqPath, headers, in, out);
                 return;
@@ -1180,6 +1185,68 @@ final class CastService implements Closeable {
         int m = (totalSec % 3600) / 60;
         int s = totalSec % 60;
         return String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, s);
+    }
+
+    private void serveSubtitlePush(
+            Socket s, String method, String path, Map<String, String> headers,
+            InputStream in, OutputStream out) throws IOException {
+        SubtitlePush.Receiver receiver = subtitleReceiver;
+        if (receiver == null || !receiver.accepts(this, path)) {
+            replyHttp(out, 404, "text/plain", "字幕接收已关闭，请重新在电视扫码", null);
+            return;
+        }
+        String host = headers.get("host");
+        String expected = s.getLocalAddress().getHostAddress() + ":" + httpSocket.getLocalPort();
+        if (!expected.equals(host)) {
+            replyHttp(out, 403, "text/plain", "请使用电视显示的扫码地址", null);
+            return;
+        }
+        if ("GET".equals(method) && path.equals(receiver.path)) {
+            Map<String, String> security = new LinkedHashMap<>();
+            security.put("Referrer-Policy", "no-referrer");
+            security.put("X-Frame-Options", "DENY");
+            security.put("Content-Security-Policy",
+                    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                            + "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
+            replyHttp(out, 200, "text/html", SubtitlePush.phonePage(), security);
+            return;
+        }
+        if (!"POST".equals(method) || !path.equals(receiver.path + "/upload")) {
+            replyHttp(out, 405, "text/plain", "Method Not Allowed", null);
+            return;
+        }
+        String origin = headers.get("origin");
+        String site = headers.get("sec-fetch-site");
+        if ((origin != null && !origin.equals("http://" + host))
+                || (site != null && !site.equalsIgnoreCase("same-origin")
+                        && !site.equalsIgnoreCase("none"))) {
+            replyHttp(out, 403, "text/plain", "跨站请求已拦截", null);
+            return;
+        }
+        if (headers.containsKey("transfer-encoding")
+                || !"application/octet-stream".equalsIgnoreCase(headers.get("content-type"))) {
+            replyHttp(out, 415, "text/plain", "请上传 UTF-8 字幕文件或文本", null);
+            return;
+        }
+        int length;
+        try {
+            length = Integer.parseInt(headers.get("content-length"));
+        } catch (Exception ignored) {
+            length = -1;
+        }
+        if (length <= 0 || length > TemporarySubtitleSession.MAX_BYTES) {
+            replyHttp(out, 413, "text/plain", "字幕不能为空，且不得超过 2 MiB", null);
+            return;
+        }
+        try {
+            receiver.receive(this, readExact(in, length));
+            replyHttp(out, 200, "text/plain", "电视已收到字幕，请查看播放画面和字幕菜单。", null);
+        } catch (SecurityException expired) {
+            replyHttp(out, 403, "text/plain", "影片已切换，请重新扫码", null);
+        } catch (IOException invalid) {
+            replyHttp(out, 400, "text/plain",
+                    "无法接收字幕。请检查 UTF-8 编码、SRT/VTT/ASS 格式、内核兼容性和上传次数。", null);
+        }
     }
 
     private void serveWebCast(
@@ -1862,6 +1929,7 @@ final class CastService implements Closeable {
     public void close() {
         if (!closeOnce.compareAndSet(false, true)) return;
         closed = true;
+        subtitleReceiver = null;
         ssdpActive = false;
         bonjourActive = false;
         final java.util.concurrent.ScheduledExecutorService sched = scheduler;

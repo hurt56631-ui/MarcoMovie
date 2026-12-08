@@ -2471,6 +2471,7 @@ final class PlaybackController {
     }
 
     static void prepareInPlaceSwitch(MainActivity a, Cms.Line line, Cms.Episode episode) {
+        SubtitlePush.Receiver temporarySubs = a.subtitlePush.retire();
         a.playbackSessionId++;
         a.playbackOutputState = null;
         if (a.playbackControls != null) {
@@ -2490,6 +2491,7 @@ final class PlaybackController {
             }
             a.player = null;
         }
+        if (temporarySubs != null) temporarySubs.cleanupAfterRelease();
         a.prepared = false;
         a.playing = false;
         if (a.playerChrome != null) {
@@ -4538,12 +4540,14 @@ final class PlaybackController {
             safeReleasePlayer(failedPlayer);
             return;
         }
+        SubtitlePush.Receiver temporarySubs = a.subtitlePush.retire();
         int savedPos = safeCurrentPosition(failedPlayer);
         if (savedPos > 0) a.resumeAt = savedPos;
         if (a.player == failedPlayer) {
             a.player = null;
         }
         safeReleasePlayer(failedPlayer);
+        if (temporarySubs != null) temporarySubs.cleanupAfterRelease();
         a.prepared = false;
         a.playing = false;
         updatePlaybackScreenOn(a, false);
@@ -5212,6 +5216,7 @@ final class PlaybackController {
     }
 
     static void releasePlayer(MainActivity a, boolean preserveDanmuScope) {
+        SubtitlePush.Receiver temporarySubs = a.subtitlePush.retire();
         a.playbackSessionId++;
         a.playbackOutputState = null;
         if (!preserveDanmuScope) {
@@ -5254,6 +5259,7 @@ final class PlaybackController {
             }
             a.player = null;
         }
+        if (temporarySubs != null) temporarySubs.cleanupAfterRelease();
         VideoOutput.setWindowHdrMode(a, false);
         if (a.playbackLayer != null) a.playbackLayer.setKeepScreenOn(false);
     }

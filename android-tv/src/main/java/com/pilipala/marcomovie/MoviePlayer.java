@@ -2325,6 +2325,7 @@ public class MoviePlayer {
                             new org.json.JSONObject()
                                     .put("url", subtitle.toString())
                                     .put("name", name)
+                                    .put("language", SubtitlePush.isTemporaryLabel(name) ? "und" : "zh")
                                     .put("mimeType", mime));
                     long position = exo.getCurrentPosition();
                     boolean play = exo.getPlayWhenReady();

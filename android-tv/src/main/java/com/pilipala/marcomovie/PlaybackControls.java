@@ -367,6 +367,7 @@ final class PlaybackControls {
     }
 
     private boolean subtitlePrefAppliedForEpisode = false;
+    private String pendingPushedSubtitle;
     private boolean audioPrefAppliedForEpisode = false;
     private boolean tvMuteHintShownForEpisode = false;
 
@@ -5330,6 +5331,8 @@ final class PlaybackControls {
                         subStyleIdx, "字幕样式 · " + subtitleStyleLabel() + "（以后播放沿用）", false));
         final int subImportIdx = nextIdx++;
         rows.add(PlayerBubble.Row.item(subImportIdx, "导入字幕文件…（本集）", false));
+        final int subPushIdx = nextIdx++;
+        rows.add(PlayerBubble.Row.item(subPushIdx, "手机推送字幕…（本集临时）", false));
 
         // Section 2: Audio tracks
         rows.add(PlayerBubble.Row.header("音轨（本剧记忆）"));
@@ -5414,6 +5417,8 @@ final class PlaybackControls {
                                     applySubtitleStyle();
                                 },
                                 () -> tracksCombinedMenu(subStyleIdx, onCancelBack));
+                    } else if (i == subPushIdx) {
+                        a.subtitlePush.open(this);
                     } else if (i == subImportIdx) {
                         a.pickSubtitle();
                     } else if (audioAutoIdx >= 0 && i == audioAutoIdx) {
@@ -5462,6 +5467,7 @@ final class PlaybackControls {
         labels.add("字幕大小与位置（播放中预览 · 以后播放沿用）");
         labels.add("字幕颜色与样式 · " + subtitleStyleLabel() + "（以后播放沿用）");
         labels.add("导入字幕文件…（本集）");
+        labels.add("手机推送字幕…（本集临时）");
         choose(
                 "字幕（本剧记忆）",
                 labels.toArray(new String[0]),
@@ -5484,8 +5490,10 @@ final class PlaybackControls {
                                     applySubtitleStyle();
                                 },
                                 this::subtitleQuickMenu);
-                    } else {
+                    } else if (i == trackEnd + 2) {
                         a.pickSubtitle();
+                    } else {
+                        a.subtitlePush.open(this);
                     }
                 });
     }
@@ -7103,7 +7111,10 @@ final class PlaybackControls {
         if (a.player != null && a.prepared) {
             a.player.selectTrack(3, trackIndex);
         }
-        saveSeriesSubtitlePreference(trackIndex, rawLabel);
+        pendingPushedSubtitle = null;
+        if (!SubtitlePush.isTemporaryLabel(rawLabel)) {
+            saveSeriesSubtitlePreference(trackIndex, rawLabel);
+        }
     }
 
     private SubtitlePreferenceStore.Selection readSeriesAudioPreference() {
@@ -7163,7 +7174,28 @@ final class PlaybackControls {
         }
     }
 
+    void preparePushedSubtitle(String label) {
+        pendingPushedSubtitle = label;
+        subtitlePrefAppliedForEpisode = true;
+    }
+
+    void clearPushedSubtitle() {
+        pendingPushedSubtitle = null;
+    }
+
     void onPlayerTextTracksChanged() {
+        if (pendingPushedSubtitle != null && a.player != null && a.prepared) {
+            List<String> labels = a.player.trackLabels(3);
+            for (int i = 0; i < labels.size(); i++) {
+                String label = labels.get(i);
+                if (label != null && label.contains(pendingPushedSubtitle)) {
+                    pendingPushedSubtitle = null;
+                    if (!label.startsWith("✓")) a.player.selectTrack(3, i);
+                    a.toast("手机推送字幕已加载");
+                    return;
+                }
+            }
+        }
         applyRememberedSubtitleIfNeeded();
     }
 
