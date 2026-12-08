@@ -5390,7 +5390,9 @@ final class PlaybackControls {
         int focusTarget = initialFocusIndex > 0 ? initialFocusIndex : activeSubIdx;
         showStructuredBubble(
                 "字幕 / 音轨",
-                "",
+                a.player instanceof MpvPlayer && !((MpvPlayer) a.player).hasTrackSnapshot()
+                        ? "正在读取轨道，稍后可重新打开"
+                        : "",
                 rows,
                 focusTarget,
                 i -> {

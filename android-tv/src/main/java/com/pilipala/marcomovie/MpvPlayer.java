@@ -490,6 +490,10 @@ public final class MpvPlayer extends MoviePlayer {
     private volatile String currentVo = "";
     private volatile String activeVid = "";
     private volatile Boolean hasVideoTrack;
+    private volatile JSONArray trackSnapshot;
+    private volatile int trackGeneration;
+    private boolean trackRefreshInFlight;
+    private boolean trackRefreshPending;
     private volatile boolean released;
     private volatile boolean paused = true;
     private volatile boolean eofReached;
@@ -549,7 +553,11 @@ public final class MpvPlayer extends MoviePlayer {
     private final MPVLib.EventObserver observer =
             new MPVLib.EventObserver() {
                 @Override
-                public void eventProperty(String property) {}
+                public void eventProperty(String property) {
+                    if (!released && "track-list".equals(property)) {
+                        main.post(MpvPlayer.this::refreshTrackSnapshot);
+                    }
+                }
 
                 @Override
                 public void eventProperty(String property, long value) {
@@ -876,6 +884,7 @@ public final class MpvPlayer extends MoviePlayer {
                 MPVLib.observeProperty("vo-configured", MPVLib.MPV_FORMAT_FLAG);
                 MPVLib.observeProperty("current-vo", MPVLib.MPV_FORMAT_STRING);
                 MPVLib.observeProperty("vid", MPVLib.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("track-list", MPVLib.MPV_FORMAT_NONE);
                 MPVLib.observeProperty("seeking", MPVLib.MPV_FORMAT_FLAG);
             } catch (Throwable error) {
                 releaseInternal();
@@ -987,9 +996,11 @@ public final class MpvPlayer extends MoviePlayer {
         } catch (Throwable ignored) {
         }
         boolean hasVideo = detectMpvHasVideoTrack();
-        hasVideoTrack = Boolean.valueOf(hasVideo);
         notifyFileOpened();
-        notifyVideoTrackPresence(hasVideo);
+        if (hasVideo) {
+            hasVideoTrack = Boolean.TRUE;
+            notifyVideoTrackPresence(true);
+        }
         if (hasVideo) {
             notifyVideoOutputUnconfirmed("mpv_file_loaded_output_unconfirmed");
             Surface surf = attachedSurface;
@@ -1036,12 +1047,7 @@ public final class MpvPlayer extends MoviePlayer {
         if (preparedListener != null) {
             preparedListener.onPrepared(MpvPlayer.this);
         }
-        if (audioTracksChangedListener != null) {
-            audioTracksChangedListener.onAudioTracksChanged();
-        }
-        if (textTracksChangedListener != null) {
-            textTracksChangedListener.onTextTracksChanged();
-        }
+        refreshTrackSnapshot();
     }
 
     private void handleEndFile() {
@@ -1264,6 +1270,8 @@ public final class MpvPlayer extends MoviePlayer {
                     observedSeekSerial = 0L;
                     fileLoaded = false;
                     hasVideoTrack = null;
+                    trackSnapshot = null;
+                    trackGeneration++;
                     eofReached = false;
                     positionSec = 0;
                     durationSec = 0;
@@ -1652,21 +1660,90 @@ public final class MpvPlayer extends MoviePlayer {
         return "";
     }
 
+    private void refreshTrackSnapshot() {
+        if (released || !initialized || !fileLoaded) return;
+        if (trackRefreshInFlight) {
+            trackRefreshPending = true;
+            return;
+        }
+        trackRefreshInFlight = true;
+        final int generation = trackGeneration;
+        LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
+            JSONArray snapshot = null;
+            try {
+                if (generation == trackGeneration && !released) snapshot = readTrackSnapshot(generation);
+            } catch (Exception error) {
+                AppLog.w("MpvPlayer", "Failed to refresh playback tracks", error);
+            }
+            final JSONArray result = snapshot;
+            main.post(() -> {
+                trackRefreshInFlight = false;
+                if (released) return;
+                if (generation == trackGeneration && result != null) {
+                    trackSnapshot = result;
+                    if (hasVideoTrack == null) {
+                        boolean hasVideo = detectMpvHasVideoTrack();
+                        hasVideoTrack = hasVideo;
+                        notifyVideoTrackPresence(hasVideo);
+                    }
+                    if (audioTracksChangedListener != null)
+                        audioTracksChangedListener.onAudioTracksChanged();
+                    if (textTracksChangedListener != null)
+                        textTracksChangedListener.onTextTracksChanged();
+                }
+                if (trackRefreshPending) {
+                    trackRefreshPending = false;
+                    refreshTrackSnapshot();
+                }
+            });
+        });
+    }
+
+    private JSONArray readTrackSnapshot(int generation) throws Exception {
+        // Read individual libmpv properties on the native worker. The aggregate track-list
+        // property is an MPV node, and fetching its string form can stall on TV devices.
+        Integer count = MPVLib.getPropertyInt("track-list/count");
+        if (count == null) return null;
+        JSONArray snapshot = new JSONArray();
+        for (int i = 0; i < count && !released && generation == trackGeneration; i++) {
+            String key = "track-list/" + i + "/";
+            Integer id = MPVLib.getPropertyInt(key + "id");
+            String type = MPVLib.getPropertyString(key + "type");
+            if (id == null || type == null) continue;
+            JSONObject track = new JSONObject();
+            track.put("id", id);
+            track.put("type", type);
+            track.put("selected", Boolean.TRUE.equals(MPVLib.getPropertyBoolean(key + "selected")));
+            track.put("codec", MPVLib.getPropertyString(key + "codec"));
+            if ("video".equals(type)) {
+                track.put("demux-w", MPVLib.getPropertyInt(key + "demux-w"));
+                track.put("demux-h", MPVLib.getPropertyInt(key + "demux-h"));
+            } else {
+                track.put("title", MPVLib.getPropertyString(key + "title"));
+                track.put("lang", MPVLib.getPropertyString(key + "lang"));
+                if ("audio".equals(type)) {
+                    track.put("demux-channel-count",
+                            MPVLib.getPropertyInt(key + "demux-channel-count"));
+                }
+            }
+            snapshot.put(track);
+        }
+        return snapshot;
+    }
+
+    boolean hasTrackSnapshot() {
+        return trackSnapshot != null;
+    }
+
     private List<JSONObject> mpvTracks(int type) {
         List<JSONObject> out = new ArrayList<>();
         String target = mpvTrackType(type);
         if (target.isEmpty() || released || !initialized) return out;
-        try {
-            String raw = MPVLib.getPropertyString("track-list");
-            if (raw == null || raw.isEmpty()) return out;
-            JSONArray array = new JSONArray(raw);
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.optJSONObject(i);
-                if (item != null && target.equals(item.optString("type"))) {
-                    out.add(item);
-                }
-            }
-        } catch (Exception ignored) {
+        JSONArray snapshot = trackSnapshot;
+        if (snapshot == null) return out;
+        for (int i = 0; i < snapshot.length(); i++) {
+            JSONObject item = snapshot.optJSONObject(i);
+            if (item != null && target.equals(item.optString("type"))) out.add(item);
         }
         return out;
     }
@@ -1706,29 +1783,29 @@ public final class MpvPlayer extends MoviePlayer {
 
     @Override
     public void selectTrack(int type, int index) {
-        onMain(
-                () -> {
-                    checkState();
-                    String prop =
-                            type == C.TRACK_TYPE_VIDEO
-                                    ? "vid"
-                                    : type == C.TRACK_TYPE_AUDIO
-                                            ? "aid"
-                                            : type == C.TRACK_TYPE_TEXT ? "sid" : "";
-                    if (prop.isEmpty()) return null;
-                    if (index == -2) {
-                        MPVLib.setPropertyString(prop, "no");
-                    } else if (index < 0) {
-                        MPVLib.setPropertyString(prop, "auto");
-                    } else {
-                        List<JSONObject> tracks = mpvTracks(type);
-                        if (index < tracks.size()) {
-                            int id = tracks.get(index).optInt("id", index + 1);
-                            MPVLib.setPropertyString(prop, String.valueOf(id));
-                        }
-                    }
-                    return null;
-                });
+        if (released || !initialized) return;
+        String property = type == C.TRACK_TYPE_VIDEO ? "vid"
+                : type == C.TRACK_TYPE_AUDIO ? "aid"
+                : type == C.TRACK_TYPE_TEXT ? "sid" : "";
+        if (property.isEmpty()) return;
+        final String selection;
+        if (index < 0) {
+            selection = index == -2 ? "no" : "auto";
+        } else {
+            List<JSONObject> tracks = mpvTracks(type);
+            if (index >= tracks.size()) return;
+            selection = String.valueOf(tracks.get(index).optInt("id"));
+        }
+        final int generation = trackGeneration;
+        LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
+            if (released || generation != trackGeneration) return;
+            try {
+                MPVLib.setPropertyString(property, selection);
+            } catch (RuntimeException error) {
+                AppLog.w("MpvPlayer", "Failed to select playback track", error);
+            }
+            main.post(this::refreshTrackSnapshot);
+        });
     }
 
     @Override
