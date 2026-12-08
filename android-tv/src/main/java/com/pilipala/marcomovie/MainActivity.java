@@ -4485,6 +4485,9 @@ public final class MainActivity extends Activity {
 
     void markUserInteraction() {
         lastUserInteractionUptimeMs = SystemClock.uptimeMillis();
+        if (isTvDevice() && current != null && current.home && current.retainedHome != null) {
+            current.retainedHome.resetIdleShelfRotation();
+        }
     }
 
     boolean isRecentlyInteracting(long windowMs) {
@@ -4635,6 +4638,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
+        if (focus && isTvDevice()) markUserInteraction();
         if (!focus) {
             if (markerHost != null) markerHost.abort();
             if (playerChrome != null) playerChrome.cancelEpisodeHoldSwitch();
