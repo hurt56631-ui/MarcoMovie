@@ -99,6 +99,17 @@ public final class TvUxOptimizationChecks {
                         && homeArtwork.contains("reqToken != heroImageToken[0]")
                         && artworkResolver.contains("notifyHeroUnavailable(a, generation, requestSeq, token, artCb)"),
                 "Missing hero artwork falls back without displaying the previous title background");
+        check(HomeScreen.nextIdleShelfIndex(2, 3, false) == 0
+                        && HomeScreen.nextIdleShelfIndex(1, 4, true) == 3
+                        && HomeScreen.nextIdleShelfIndex(3, 4, true) == 1
+                        && HomeScreen.nextIdleShelfIndex(0, 1, false) == 0,
+                "Idle carousel wraps within its physical shelf row");
+        check(HomeScreen.IDLE_SHELF_ROTATION_MS == 10_000L,
+                "Idle carousel waits ten seconds");
+        check(TvDoubanExtras.SHORT_PREVIEW == 3 && TvDoubanExtras.LONG_PREVIEW == 8,
+                "Long reviews preview eight entries while short comments stay compact");
+        check(TvV17PosterCard.POSTER_CORNER_DP == 8,
+                "Small posters use a restrained corner radius");
         int gap = HomeScreen.FIXED_POSTER_ROW_GAP_DP;
         check(gap == 26, "Fixed home section title and inner row share a 26dp gap");
         for (int cardHeight : new int[] {112, 160, 180}) {
