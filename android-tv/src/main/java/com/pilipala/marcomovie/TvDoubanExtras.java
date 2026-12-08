@@ -26,7 +26,8 @@ final class TvDoubanExtras {
     private static final String API = "https://m.douban.com/rexxar/api/v2/";
     private static final String WEB = "https://movie.douban.com/";
     private static final int PAGE = 20;
-    private static final int PREVIEW = 3;
+    static final int SHORT_PREVIEW = 3;
+    static final int LONG_PREVIEW = 8;
     private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(
             2, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8), r -> {
                 Thread t = new Thread(r, "tv-douban-extras");
@@ -253,16 +254,18 @@ final class TvDoubanExtras {
     }
 
     static final class Review {
-        final String id, author, title, text;
+        final String id, author, title, text, avatarUrl;
         final double score;
         final int useful;
-        Review(String id, String author, String title, String text, double score, int useful) {
+        Review(String id, String author, String title, String text, double score, int useful,
+                String avatarUrl) {
             this.id = id;
             this.author = author;
             this.title = title;
             this.text = text;
             this.score = score;
             this.useful = useful;
+            this.avatarUrl = avatarUrl;
         }
     }
 
@@ -284,6 +287,7 @@ final class TvDoubanExtras {
                 JSONObject user = item.optJSONObject("user");
                 if (user == null) user = item.optJSONObject("author");
                 String author = user == null ? "" : user.optString("name", "");
+                String avatarUrl = reviewAvatar(user);
                 String title = item.optString("title", "").trim();
                 String body = longReview ? item.optString("abstract", item.optString("summary", ""))
                         : item.optString("comment", item.optString("content", ""));
@@ -294,12 +298,31 @@ final class TvDoubanExtras {
                 JSONObject rating = item.optJSONObject("rating");
                 double score = rating == null ? 0 : rating.optDouble("value", 0);
                 int useful = Math.max(0, item.optInt("useful_count", item.optInt("vote_count", 0)));
-                out.add(new Review(id, author, title, body, score, useful));
+                out.add(new Review(id, author, title, body, score, useful, avatarUrl));
             }
             return out;
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    static String reviewAvatar(JSONObject user) {
+        if (user == null) return "";
+        JSONObject avatar = user.optJSONObject("avatar");
+        String url = avatar == null ? user.optString("avatar", "")
+                : avatar.optString("normal", avatar.optString("small", avatar.optString("large", "")));
+        if (url.isEmpty()) url = user.optString("avatar_url", "");
+        try {
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost();
+            if ("https".equalsIgnoreCase(uri.getScheme()) && host != null) {
+                host = host.toLowerCase(java.util.Locale.ROOT);
+                if (host.equals("doubanio.com") || host.endsWith(".doubanio.com")
+                        || host.equals("douban.com") || host.endsWith(".douban.com")) return url;
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
     }
 
     private static List<Review> readReviews(String id, String kind, boolean longReview, int page, int count) {
@@ -334,6 +357,27 @@ final class TvDoubanExtras {
         return text;
     }
 
+    private static void addReview(MainActivity a, LinearLayout target, Review item, TextView text) {
+        if (item.avatarUrl.isEmpty()) {
+            target.addView(text);
+            return;
+        }
+        LinearLayout row = a.row();
+        row.setGravity(android.view.Gravity.TOP);
+        android.widget.ImageView photo = new android.widget.ImageView(a);
+        photo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        photo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        photo.setBackground(a.bg(0x24ffffff, 18));
+        photo.setClipToOutline(true);
+        LinearLayout.LayoutParams photoLp = new LinearLayout.LayoutParams(a.dp(36), a.dp(36));
+        photoLp.topMargin = a.dp(4);
+        photoLp.rightMargin = a.dp(8);
+        row.addView(photo, photoLp);
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+        target.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        a.poster(item.avatarUrl, photo, false);
+    }
+
     private static void showReviewPage(MainActivity a, String id, String kind, boolean longReview, int page) {
         a.renderPage(longReview ? "豆瓣影评" : "豆瓣短评", "公开评价 · 可能包含剧透");
         if (a.scroll instanceof TvScrollView) ((TvScrollView) a.scroll).readingMode = true;
@@ -353,7 +397,7 @@ final class TvDoubanExtras {
                             : items.isEmpty() ? "暂无评价" : "第 " + (page + 1) + " 页");
                     if (items != null) for (Review item : items) {
                         TextView text = readableReview(a, item, 800, 15, "review-body:" + results.getChildCount());
-                        results.addView(text);
+                        addReview(a, results, item, text);
                         if (longReview && item.id.matches("[0-9]{5,12}")) {
                             Button open = a.button("阅读豆瓣原文", "review:" + item.id, () -> {
                                 try {
@@ -494,12 +538,12 @@ final class TvDoubanExtras {
             final String id = subject, type = kind;
             try {
                 task = IO.submit(() -> {
-                    List<Review> shortList = readReviews(id, type, false, 0, PREVIEW);
+                    List<Review> shortList = readReviews(id, type, false, 0, SHORT_PREVIEW);
                     if (Thread.currentThread().isInterrupted()) return;
                     a.ui.post(() -> {
                         if (valid(token, ticket)) render(shortItems, shortList);
                     });
-                    List<Review> longList = readReviews(id, type, true, 0, PREVIEW);
+                    List<Review> longList = readReviews(id, type, true, 0, LONG_PREVIEW);
                     if (Thread.currentThread().isInterrupted()) return;
                     a.ui.post(() -> {
                         if (valid(token, ticket)) {
@@ -527,12 +571,13 @@ final class TvDoubanExtras {
                 rewire.run();
                 return;
             }
-            for (int i = 0; i < Math.min(PREVIEW, items.size()); i++) {
+            int limit = target == shortItems ? SHORT_PREVIEW : LONG_PREVIEW;
+            for (int i = 0; i < Math.min(limit, items.size()); i++) {
                 TextView text = readableReview(a, items.get(i), 160, 14,
                         (target == shortItems ? "detail-short:" : "detail-long:") + i);
                 text.setMaxLines(5);
                 text.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                target.addView(text);
+                addReview(a, target, items.get(i), text);
                 a.gap(target, 8);
             }
             rewire.run();
