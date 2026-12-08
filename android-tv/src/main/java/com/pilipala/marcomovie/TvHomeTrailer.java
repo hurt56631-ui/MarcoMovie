@@ -37,14 +37,20 @@ final class TvHomeTrailer {
         boolean allowed();
     }
 
+    interface FrameListener {
+        void onVisible(boolean visible, Cms.Video item);
+    }
+
     private final MainActivity host;
     private final FrameLayout stage;
     private final View still;
     private final Eligibility eligibility;
+    private final FrameListener frames;
     private Cms.Video item;
     private int generation;
     private boolean disposed;
     private boolean attempted;
+    private boolean firstFrameVisible;
     private Runnable pending;
     private Runnable timeout;
     private Future<?> lookup;
@@ -71,11 +77,13 @@ final class TvHomeTrailer {
                 }
             };
 
-    TvHomeTrailer(MainActivity host, FrameLayout stage, View still, Eligibility eligibility) {
+    TvHomeTrailer(MainActivity host, FrameLayout stage, View still,
+            Eligibility eligibility, FrameListener frames) {
         this.host = host;
         this.stage = stage;
         this.still = still;
         this.eligibility = eligibility;
+        this.frames = frames;
         stage.addOnAttachStateChangeListener(attachment);
         if (stage.isAttachedToWindow()) watchWindow();
     }
@@ -97,10 +105,27 @@ final class TvHomeTrailer {
         return pending != null || lookup != null || player != null;
     }
 
+    static boolean sameSelection(String current, String next) {
+        return current != null && !current.isEmpty() && current.equals(next);
+    }
+
     void offer(Cms.Video next) {
+        String previousId = ImmersivePoster.extractDirectDoubanId(item);
+        String nextId = ImmersivePoster.extractDirectDoubanId(next);
+        if (sameSelection(previousId, nextId)) {
+            item = next;
+            resume();
+            return;
+        }
         stop();
         item = next;
         attempted = false;
+        resume();
+    }
+
+    void onNavigationInput() {
+        // Includes suppressed hardware key repeats: the delay is always trailing-edge.
+        if (busy()) stop();
         resume();
     }
 
@@ -114,6 +139,10 @@ final class TvHomeTrailer {
                 () -> {
                     pending = null;
                     if (!canPlay(token)) return;
+                    if (host.isRecentlyInteracting(DWELL_MS)) {
+                        resume();
+                        return;
+                    }
                     beginLookup(id, token);
                 };
         host.ui.postDelayed(pending, DWELL_MS);
@@ -234,6 +263,7 @@ final class TvHomeTrailer {
             ExoPlayer playing = new ExoPlayer.Builder(host).build();
             player = playing;
             playing.setVideoTextureView(video);
+            playing.setRepeatMode(Player.REPEAT_MODE_OFF);
             final boolean sound = host.prefs.getBoolean(Prefs.TV_HOME_TRAILER_SOUND, true);
             playing.setAudioAttributes(
                     new AudioAttributes.Builder()
@@ -260,14 +290,26 @@ final class TvHomeTrailer {
 
                         @Override
                         public void onRenderedFirstFrame() {
-                            if (player != playing) return;
+                            if (player != playing || firstFrameVisible) return;
                             if (!canPlay(token)) {
                                 stop();
                                 return;
                             }
                             applyFraming();
                             video.setAlpha(1f);
-                            playing.setVolume(sound ? 1f : 0f);
+                            firstFrameVisible = true;
+                            frames.onVisible(true, item);
+                            // Give the revealed TextureView a render opportunity before audio.
+                            video.postOnAnimation(
+                                    () -> video.postOnAnimation(
+                                            () -> {
+                                                if (player != playing || token != generation) return;
+                                                if (!canPlay(token)) {
+                                                    stop();
+                                                    return;
+                                                }
+                                                playing.setVolume(sound ? 1f : 0f);
+                                            }));
                             if (timeout != null) host.ui.removeCallbacks(timeout);
                             timeout = TvHomeTrailer.this::stop;
                             host.ui.postDelayed(timeout, MAX_PLAY_MS);
@@ -325,11 +367,16 @@ final class TvHomeTrailer {
         lookup = null;
         ExoPlayer old = player;
         player = null;
+        if (firstFrameVisible) {
+            firstFrameVisible = false;
+            frames.onVisible(false, item);
+        }
         if (texture != null) {
             texture.setAlpha(0f);
         }
         if (old != null) {
             try {
+                old.setVolume(0f);
                 old.release();
             } catch (RuntimeException ignored) {
                 // The static artwork is always available underneath.

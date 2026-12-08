@@ -131,6 +131,21 @@ public final class TvUxOptimizationChecks {
         check(HomeScreen.idleShelfRotationMs(true) == 30_000L
                         && HomeScreen.idleShelfRotationMs(false) == 10_000L,
                 "Home rotation uses 30 seconds with trailers and 10 seconds without");
+        check(TvHomeTrailer.sameSelection("1234567", "1234567")
+                        && !TvHomeTrailer.sameSelection("1234567", "7654321")
+                        && !TvHomeTrailer.sameSelection("", ""),
+                "Same subject cannot restart its preview just by rebinding the home hero");
+        Cms.Video scoreItem = new Cms.Video();
+        scoreItem.doubanScore = "8.8";
+        check("豆瓣 8.8".equals(HomeScreen.trailerScoreText(scoreItem)),
+                "Trailer HUD keeps the available Douban score");
+        scoreItem.doubanScore = "";
+        check(HomeScreen.trailerScoreText(scoreItem).isEmpty(),
+                "Trailer HUD does not invent a missing rating");
+        check(Prefs.KEYS.length == 46
+                        && !Arrays.asList(Prefs.KEYS).contains(Prefs.TV_HOME_TRAILER)
+                        && !Arrays.asList(Prefs.KEYS).contains(Prefs.TV_HOME_TRAILER_SOUND),
+                "Local trailer options preserve the existing backup wire whitelist");
         String url = "https://img1.doubanio.com/trailer/example.mp4?token=fixture";
         org.json.JSONObject subject = new org.json.JSONObject();
         subject.put("id", "1234567");

@@ -54,6 +54,10 @@ final class HomeScreen {
     int curatedHeroHeightPx;
     HeroBackdropStageView heroBackdropStage;
     private TvHomeTrailer homeTrailer;
+    private boolean trailerHudActive;
+    private CharSequence trailerSavedMeta;
+    private int trailerSavedMetaVisibility;
+    private int trailerSavedDescVisibility;
     private View pinnedHero;
 
     // Every physical poster row uses the same gap, including section boundaries.
@@ -2530,9 +2534,57 @@ final class HomeScreen {
                                             && a.current != null
                                             && a.current.home
                                             && !navigationBusy
+                                            && (!heroPreviewActive
+                                                    || (heroPreviewAnchorView != null
+                                                            && heroPreviewAnchorView.hasFocus()))
                                             && !hasModalDialogOpen()
-                                            && !a.isOwnModalDialogShowing());
+                                            && !a.isOwnModalDialogShowing(),
+                            this::updateTrailerHud);
         }
+    }
+
+    static String trailerScoreText(Cms.Video item) {
+        if (item == null || item.doubanScore == null) return "";
+        String score = item.doubanScore.trim();
+        try {
+            double value = Double.parseDouble(score);
+            if (value > 0 && value <= 10) return "豆瓣 " + score;
+        } catch (NumberFormatException ignored) {
+        }
+        return "";
+    }
+
+    private void updateTrailerHud(boolean visible, Cms.Video item) {
+        if (visible) {
+            if (trailerHudActive || heroMetaTv == null || heroMetaRow == null) return;
+            trailerHudActive = true;
+            trailerSavedMeta = heroMetaTv.getText();
+            trailerSavedMetaVisibility = heroMetaRow.getVisibility();
+            trailerSavedDescVisibility =
+                    heroDescTv == null ? View.GONE : heroDescTv.getVisibility();
+            String score = trailerScoreText(item);
+            heroMetaTv.setText(score);
+            heroMetaRow.setVisibility(score.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+            if (heroDescTv != null && trailerSavedDescVisibility == View.VISIBLE) {
+                heroDescTv.setVisibility(View.INVISIBLE);
+            }
+        } else if (trailerHudActive) {
+            trailerHudActive = false;
+            if (heroMetaTv != null && heroMetaRow != null) {
+                heroMetaTv.setText(trailerSavedMeta);
+                heroMetaRow.setVisibility(trailerSavedMetaVisibility);
+            }
+            if (heroDescTv != null) heroDescTv.setVisibility(trailerSavedDescVisibility);
+            trailerSavedMeta = null;
+        }
+    }
+
+    void onTrailerNavigationInput() {
+        if (homeTrailer != null) homeTrailer.onNavigationInput();
+    }
+
+    void stopHomeTrailer() {
+        if (homeTrailer != null) homeTrailer.stop();
     }
 
     private void fadeOutHeroPlaceholder() {

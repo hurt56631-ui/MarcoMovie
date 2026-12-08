@@ -4511,6 +4511,14 @@ public final class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                && isTvDevice() && current != null && current.home && current.retainedHome != null) {
+            int key = event.getKeyCode();
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                current.retainedHome.onTrailerNavigationInput();
+            }
+        }
         if (!TvRemoteTrace.navigationAllowed(this, event)) return dispatchKeyEventInternal(event);
         View before = getCurrentFocus();
         int key = event.getKeyCode();
@@ -4768,6 +4776,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (current != null && current.home && current.retainedHome != null) {
+            current.retainedHome.stopHomeTrailer();
+        }
         codecWarmupAllowed = false;
         if (playbackControls != null) playbackControls.cancelCommittedSeekPreview();
         startupResumed = false;
