@@ -601,9 +601,27 @@ final class HomeAmbient extends View {
         return cachedScratchA;
     }
 
+    static int cinemaSurface(int color) {
+        return mix(0xff111318, color, 0.16f);
+    }
+
+    static int cinemaAccent(int color) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(color, hsv);
+        hsv[1] = Math.min(.30f, hsv[1] * .5f);
+        hsv[2] = Math.max(.18f, Math.min(.38f, hsv[2] * .55f));
+        return Color.HSVToColor(hsv);
+    }
+
     private Bitmap renderCachedField(int first, int second) {
         float eff = effectiveStrength();
-        int mid = deriveTertiary(first, second);
+        // The automatic TV palette stays quiet; explicit user gradient presets are preserved.
+        if (adaptivePosterMode) {
+            first = cinemaAccent(first);
+            second = cinemaAccent(second);
+            eff *= .62f;
+        }
+        int mid = adaptivePosterMode ? mix(first, second, .5f) : deriveTertiary(first, second);
         Bitmap b;
         try {
             b = acquireTvScratchBitmap();

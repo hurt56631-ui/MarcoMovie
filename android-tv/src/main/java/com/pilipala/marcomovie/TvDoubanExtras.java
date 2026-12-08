@@ -1,6 +1,5 @@
 package com.pilipala.marcomovie;
 
-import android.content.Intent;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.view.View;
@@ -347,35 +346,96 @@ final class TvDoubanExtras {
 
     private static TextView readableReview(MainActivity a, Review item, int max, int size, String tag) {
         TextView text = a.text(description(item, max), size, MainActivity.WHITE);
-        text.setId(View.generateViewId());
         text.setTag(tag);
-        text.setFocusable(true);
-        text.setFocusableInTouchMode(true);
-        text.setPadding(a.dp(8), a.dp(5), a.dp(8), a.dp(5));
-        text.setOnFocusChangeListener((v, focused) ->
-                text.setBackgroundColor(focused ? 0x36ffffff : 0x00000000));
+        text.setFocusable(false);
+        text.setLineSpacing(a.dp(3), 1f);
         return text;
     }
 
-    private static void addReview(MainActivity a, LinearLayout target, Review item, TextView text) {
-        if (item.avatarUrl.isEmpty()) {
-            target.addView(text);
-            return;
-        }
+    private static android.graphics.drawable.GradientDrawable reviewBackground(
+            MainActivity a, boolean focused) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(focused ? 0x24ffffff : 0x0cffffff);
+        bg.setCornerRadius(a.dp(12));
+        bg.setStroke(Math.max(1, a.dp(focused ? 1.5f : 0.7f)),
+                focused ? 0xfff0f1f4 : 0x22ffffff);
+        return bg;
+    }
+
+    private static void addReview(MainActivity a, LinearLayout target, Review item,
+            TextView text, boolean longReview) {
         LinearLayout row = a.row();
         row.setGravity(android.view.Gravity.TOP);
-        android.widget.ImageView photo = new android.widget.ImageView(a);
-        photo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        photo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        photo.setBackground(a.bg(0x24ffffff, 18));
-        photo.setClipToOutline(true);
-        LinearLayout.LayoutParams photoLp = new LinearLayout.LayoutParams(a.dp(36), a.dp(36));
-        photoLp.topMargin = a.dp(4);
-        photoLp.rightMargin = a.dp(8);
-        row.addView(photo, photoLp);
+        row.setId(View.generateViewId());
+        row.setTag(text.getTag());
+        text.setTag(null);
+        row.setFocusable(true);
+        row.setFocusableInTouchMode(true);
+        row.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        row.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
+        row.setBackground(reviewBackground(a, false));
+        row.setOnFocusChangeListener((v, focused) -> row.setBackground(reviewBackground(a, focused)));
+        row.setOnClickListener(v -> showReviewDialog(a, item, longReview));
+        if (!item.avatarUrl.isEmpty()) {
+            android.widget.ImageView photo = new android.widget.ImageView(a);
+            photo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            photo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            photo.setBackground(a.bg(0x24ffffff, 18));
+            photo.setClipToOutline(true);
+            LinearLayout.LayoutParams photoLp = new LinearLayout.LayoutParams(a.dp(36), a.dp(36));
+            photoLp.rightMargin = a.dp(10);
+            row.addView(photo, photoLp);
+            a.poster(item.avatarUrl, photo, false);
+        }
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
         target.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        a.poster(item.avatarUrl, photo, false);
+    }
+
+    static String parseFullReview(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        try {
+            org.jsoup.nodes.Document doc = org.jsoup.Jsoup.parse(raw);
+            org.jsoup.nodes.Element body = doc.selectFirst("#link-report .review-content, .review-content[property], [property=v:description]");
+            if (body == null) body = doc.selectFirst("#link-report, .review-content");
+            if (body == null) return "";
+            body.select("script, style, .unfold, .fold, .report").remove();
+            String value = body.wholeText().trim();
+            return value.length() > 100000 ? value.substring(0, 100000) : value;
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static void showReviewDialog(MainActivity a, Review item, boolean longReview) {
+        int ticket = a.generation;
+        boolean loadFull = longReview && item.id.matches("[0-9]{5,12}") && !a.privateMode;
+        String summary = description(item, Integer.MAX_VALUE);
+        TextView body = a.text(summary + (loadFull ? "\n\n正在获取影评正文…" : ""), 17, MainActivity.WHITE);
+        body.setLineSpacing(a.dp(5), 1.12f);
+        AppDialog dialog = new AppDialog.Builder(a)
+                .setTitle(longReview ? "豆瓣影评 · 可能包含剧透" : "豆瓣短评")
+                .setWide(true)
+                .setReadingView(body)
+                .setPositiveButton("关闭", null)
+                .show();
+        if (!loadFull) return;
+        try {
+            IO.execute(() -> {
+                String full = parseFullReview(TvCuratedHome.httpGet(WEB + "review/" + item.id + "/", WEB));
+                a.ui.post(() -> {
+                    if (a.generation != ticket || a.privateMode || !dialog.isShowing()) return;
+                    if (full.isEmpty()) {
+                        body.setText(summary + "\n\n暂时无法获取完整正文，以上为豆瓣返回的摘要。");
+                    } else {
+                        Review complete = new Review(item.id, item.author, item.title, full,
+                                item.score, item.useful, item.avatarUrl);
+                        body.setText(description(complete, Integer.MAX_VALUE));
+                    }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            body.setText(summary + "\n\n请求繁忙，关闭后可重新打开。");
+        }
     }
 
     private static void showReviewPage(MainActivity a, String id, String kind, boolean longReview, int page) {
@@ -397,18 +457,7 @@ final class TvDoubanExtras {
                             : items.isEmpty() ? "暂无评价" : "第 " + (page + 1) + " 页");
                     if (items != null) for (Review item : items) {
                         TextView text = readableReview(a, item, 800, 15, "review-body:" + results.getChildCount());
-                        addReview(a, results, item, text);
-                        if (longReview && item.id.matches("[0-9]{5,12}")) {
-                            Button open = a.button("阅读豆瓣原文", "review:" + item.id, () -> {
-                                try {
-                                    a.startActivity(new Intent(Intent.ACTION_VIEW,
-                                            Uri.parse(WEB + "review/" + item.id + "/")));
-                                } catch (Exception e) {
-                                    a.toast("没有可打开网页的应用");
-                                }
-                            });
-                            TvFeaturedLists.addControl(a, results, open);
-                        }
+                        addReview(a, results, item, text, longReview);
                         a.gap(results, 12);
                     }
                     LinearLayout footer = a.row();
@@ -577,7 +626,7 @@ final class TvDoubanExtras {
                         (target == shortItems ? "detail-short:" : "detail-long:") + i);
                 text.setMaxLines(5);
                 text.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                addReview(a, target, items.get(i), text);
+                addReview(a, target, items.get(i), text, target == longItems);
                 a.gap(target, 8);
             }
             rewire.run();

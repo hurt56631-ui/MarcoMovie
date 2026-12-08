@@ -509,7 +509,7 @@ final class TvV17DetailScreen {
 
         boolean showArtwork = a.prefs.getBoolean(Prefs.TV_DETAIL_ARTWORK, true);
         this.artworkEnabled = showArtwork;
-        int initialAmbient = MobileDetailScreen.defaultAmbientForTitle(video.title);
+        int initialAmbient = HomeAmbient.cinemaSurface(MobileDetailScreen.defaultAmbientForTitle(video.title));
         view = new FrameLayout(a);
         view.setTag("tv-v17-detail");
         view.setBackgroundColor(initialAmbient);
@@ -527,8 +527,8 @@ final class TvV17DetailScreen {
         cover.backdrop.leftAlignedHero = true;
         // Keep the official cinematic layout, without a separate portrait fallback.
         cover.backdrop.allowPortraitFallback = false;
-        cover.backdrop.ambientColor = initialAmbient;
-        cover.onAmbientChanged = color -> view.setBackgroundColor(color);
+        cover.backdrop.ambientColor = MobileDetailScreen.defaultAmbientForTitle(video.title);
+        cover.onAmbientChanged = color -> view.setBackgroundColor(HomeAmbient.cinemaSurface(color));
         view.addView(cover.backdrop, new FrameLayout.LayoutParams(-1, -1));
         view.addView(
                 cover,
@@ -2859,7 +2859,7 @@ final class TvV17DetailScreen {
         play.setPadding(host.dp(2), 0, 0, 0);
         play.setCompoundDrawablePadding(host.dp(9));
         CinemaIcon icon = new CinemaIcon(heroRetriesSource ? "retry" : "play",
-                focused ? 0xff389cf5 : 0xff1676d2, 0xffffffff, false);
+                focused ? 0xf2ffffff : 0xc9f2f3f5, 0xff17191e, false);
         int size = host.dp(40);
         icon.setBounds(0, 0, size, size);
         play.setCompoundDrawables(icon, null, null, null);
@@ -2919,7 +2919,12 @@ final class TvV17DetailScreen {
             p.setStyle(android.graphics.Paint.Style.FILL);
             if (circle != 0) {
                 p.setColor(circle);
-                c.drawCircle(12, 12, 11.7f, p);
+                c.drawCircle(12, 12, 11.5f, p);
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(.45f);
+                p.setColor(0x80ffffff);
+                c.drawCircle(12, 12, 11.5f, p);
+                p.setStyle(android.graphics.Paint.Style.FILL);
             }
             p.setColor(ink);
             p.setStrokeWidth(1.8f);

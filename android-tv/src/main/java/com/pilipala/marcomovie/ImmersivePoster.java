@@ -5509,13 +5509,13 @@ final class ImmersivePoster extends FrameLayout {
                             ? new LinearGradient(
                                     0,
                                     0,
-                                    w * 0.74f,
+                                    w * 0.66f,
                                     0,
                                     new int[] {
-                                        Color.argb(236, r, g, b),
-                                        Color.argb(204, r, g, b),
-                                        Color.argb(122, r, g, b),
-                                        Color.argb(28, r, g, b),
+                                        Color.argb(232, r, g, b),
+                                        Color.argb(178, r, g, b),
+                                        Color.argb(88, r, g, b),
+                                        Color.argb(20, r, g, b),
                                         Color.argb(0, r, g, b)
                                     },
                                     new float[] {0f, 0.30f, 0.56f, 0.82f, 1f},
@@ -5571,7 +5571,9 @@ final class ImmersivePoster extends FrameLayout {
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
 
-            int bg = immersiveMode ? ambientColor : MainActivity.DARK;
+            int bg = immersiveMode
+                    ? (leftAlignedHero ? HomeAmbient.cinemaSurface(ambientColor) : ambientColor)
+                    : MainActivity.DARK;
             boolean videoBehind = immersiveMode && trailerVisible;
             if (!videoBehind) c.drawColor(bg);
 
