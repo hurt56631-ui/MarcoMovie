@@ -2329,10 +2329,9 @@ final class PlaybackController {
     }
 
     static void magnetPlayer(MainActivity a, Cms.Site site, Cms.Video video, Cms.Episode episode) {
-        a.open(
-                new MainActivity.Screen(
+        MainActivity.Screen pending = new MainActivity.Screen(
                         () -> {
-                            a.renderPage(video.title, "MAGNET PLAYBACK");
+                            a.renderPage(video.title, "磁力播放");
                             TextView state = a.text("正在获取磁力文件列表…", 17, MainActivity.MUTED);
                             a.body.addView(state);
                             final int ticket = a.generation;
@@ -2355,7 +2354,7 @@ final class PlaybackController {
                                                         String[] names = new String[files.size()];
                                                         for (int i = 0; i < names.length; i++)
                                                             names[i] = files.get(i).name;
-                                                        new AppDialog.Builder(a)
+                                                        a.current.magnetFileDialog = new AppDialog.Builder(a)
                                                                 .setTitle("选择要播放的视频")
                                                                 .setSingleChoiceItems(
                                                                         names,
@@ -2409,8 +2408,26 @@ final class PlaybackController {
                                 AppLog.w("PlaybackController", "MagnetStream start failed", error);
                                 state.setText("磁力播放初始化失败：" + error.getClass().getSimpleName());
                             }
-                        }),
-                true);
+                        });
+        pending.castMagnetPending = site != null && "cast".equals(site.key);
+        a.open(pending, true);
+    }
+
+    static void cancelPendingCastMagnet(MainActivity a) {
+        MainActivity.Screen pending = a.current;
+        if (pending == null || !pending.castMagnetPending) return;
+        a.stopMagnet();
+        if (pending.magnetFileDialog != null && pending.magnetFileDialog.isShowing()) {
+            pending.magnetFileDialog.dismiss();
+        }
+        pending.magnetFileDialog = null;
+        if (!a.back.isEmpty()) {
+            a.current = a.back.pop();
+            a.renderReturn(a.current);
+            a.restore(a.current);
+        } else {
+            a.onBackPressed();
+        }
     }
 
     static void changeEpisode(

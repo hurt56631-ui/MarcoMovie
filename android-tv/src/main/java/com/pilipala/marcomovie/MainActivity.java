@@ -731,6 +731,8 @@ public final class MainActivity extends Activity {
         String episodeFocusLine = "";
         final EpisodeSelection selection = new EpisodeSelection();
         boolean player, home;
+        boolean castMagnetPending;
+        AppDialog magnetFileDialog;
         String tvHomeSection = "home";
         Screen tvHomeReturn;
         String tvListCategory = "all";

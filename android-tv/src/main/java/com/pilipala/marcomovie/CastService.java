@@ -522,6 +522,61 @@ final class CastService implements Closeable {
         return msg.getBytes("UTF-8");
     }
 
+    // Only explicit QR/manual direct-cast accepts BT or a legacy Thunder wrapper.
+    // The ordinary DLNA URL validator remains HTTP(S)-only.
+    static String validateDirectCastUrl(String raw) {
+        if (raw == null) return "";
+        String url = raw.trim();
+        if (url.isEmpty() || url.length() > 8192) return "";
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c < 0x20 || c == 0x7f) return "";
+        }
+        if (url.regionMatches(true, 0, "thunder://", 0, 10)) {
+            try {
+                String encoded = url.substring(10);
+                if (!encoded.matches("[A-Za-z0-9+/]+={0,2}")) return "";
+                byte[] bytes;
+                try {
+                    bytes = java.util.Base64.getDecoder().decode(encoded);
+                } catch (LinkageError unavailableOnOldAndroid) {
+                    bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+                }
+                String decoded = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+                if (!decoded.startsWith("AA") || !decoded.endsWith("ZZ")
+                        || decoded.length() <= 4) return "";
+                url = decoded.substring(2, decoded.length() - 2);
+                for (int i = 0; i < url.length(); i++) {
+                    char c = url.charAt(i);
+                    if (c < 0x20 || c == 0x7f || c == '\ufffd') return "";
+                }
+            } catch (Exception invalid) {
+                return "";
+            }
+        }
+        if (!isMagnetDirectUrl(url)) return validateCastMediaUrl(url);
+        try {
+            String canonical = "magnet:?" + url.substring(8).replace(" ", "%20");
+            URI uri = new URI(canonical);
+            if (uri.getRawFragment() != null) return "";
+            for (String parameter : canonical.substring(8).split("&")) {
+                int equals = parameter.indexOf('=');
+                if (equals <= 0 || !"xt".equalsIgnoreCase(parameter.substring(0, equals))) continue;
+                String topic = java.net.URLDecoder.decode(parameter.substring(equals + 1), "UTF-8");
+                if (topic.matches("(?i)urn:btih:(?:[0-9a-f]{40}|[a-z2-7]{32})")) {
+                    return canonical;
+                }
+            }
+        } catch (Exception invalid) {
+            return "";
+        }
+        return "";
+    }
+
+    static boolean isMagnetDirectUrl(String url) {
+        return url != null && url.regionMatches(true, 0, "magnet:?", 0, 8);
+    }
+
     static String validateCastMediaUrl(String raw) {
         if (raw == null) return "";
         String url = raw.trim();
@@ -1200,15 +1255,15 @@ final class CastService implements Closeable {
         String cmd = req.optString("action", "play").trim().toLowerCase(Locale.ROOT);
         String peerHost = s.getInetAddress() != null ? s.getInetAddress().getHostAddress() : "手机网页";
         if ("play".equals(cmd)) {
-            String validUrl = validateCastMediaUrl(req.optString("url", ""));
+            String validUrl = validateDirectCastUrl(req.optString("url", ""));
             if (validUrl.isEmpty()) {
                 JSONObject err =
-                        buildWebStatusJson(false, "请输入有效的 HTTP / HTTPS 视频直链（不支持本机回环或本地文件协议）");
+                        buildWebStatusJson(false, "请输入有效的 HTTP(S) 视频直链、BT 磁力或兼容的迅雷包装链接");
                 replyHttp(out, 400, "application/json", err.toString(), null);
                 return;
             }
             String title = SearchInputServer.sanitizeKeyword(req.optString("title", ""));
-            if (title.isEmpty()) title = "手机网页直投";
+            if (title.isEmpty()) title = isMagnetDirectUrl(validUrl) ? "磁力直投" : "手机网页直投";
             Map<String, String> mediaHeaders = new LinkedHashMap<>();
             String referer = req.optString("referer", "").trim();
             if (!referer.isEmpty() && referer.indexOf('\r') < 0 && referer.indexOf('\n') < 0) {
@@ -1229,7 +1284,9 @@ final class CastService implements Closeable {
                     out,
                     200,
                     "application/json",
-                    buildWebStatusJson(true, "已在电视开始播放：" + title).toString(),
+                    buildWebStatusJson(true, isMagnetDirectUrl(validUrl)
+                            ? "已发送磁力，请在电视选择视频并等待缓冲：" + title
+                            : "已在电视开始播放：" + title).toString(),
                     null);
             return;
         }
@@ -1376,11 +1433,11 @@ final class CastService implements Closeable {
                 + escName
                 + "</span>"
                 + "<h1>扫码直投视频链接</h1>"
-                + "<p class='sub'>粘贴 HTTP(S) 视频直链（m3u8 / mp4 / mkv / ts / mpd 等）即可推送到电视播放；哔哩哔哩、腾讯、爱奇艺、优酷、夸克等 App 也可直接在视频播放页点「TV 投屏」选择「"
+                + "<p class='sub'>粘贴 HTTP(S) 视频直链（m3u8 / mp4 / mkv / ts / mpd）、magnet:? 磁力或传统 thunder:// 包装链接即可直投。磁力由电视 BT 引擎下载，会占用缓存并可能上传数据；哔哩哔哩、腾讯、爱奇艺、优酷、夸克等 App 也可直接在视频播放页点「TV 投屏」选择「"
                 + escName
                 + "」。</p>"
-                + "<label>视频流地址 (HTTP / HTTPS)</label>"
-                + "<input id='url' type='url' placeholder='https://media.example/video.m3u8' autocomplete='off'>"
+                + "<label>视频流 / 磁力 / 迅雷包装地址</label>"
+                + "<input id='url' type='text' maxlength='8192' placeholder='https://… 或 magnet:?xt=…' autocomplete='off' spellcheck='false'>"
                 + "<label>显示标题（选填）</label>"
                 + "<input id='title' type='text' maxlength='80' placeholder='例如：周末电影夜'>"
                 + "<details style='margin-top:10px'><summary style='color:#9da2b3;font-size:13px;cursor:pointer'>高级请求头（Referer / User-Agent，选填）</summary>"
@@ -1926,6 +1983,9 @@ final class CastService implements Closeable {
                                     ep.url = url;
                                     if (headers != null) ep.headers.putAll(headers);
 
+                                    if (a.current != null && a.current.castMagnetPending) {
+                                        PlaybackController.cancelPendingCastMagnet(a);
+                                    }
                                     a.clearPlaybackLoading();
                                     a.stopWeb();
                                     a.stopMagnet();
@@ -1934,6 +1994,15 @@ final class CastService implements Closeable {
                                     a.playingBookmark = null;
                                     a.resumeAt = Math.max(0, startMs);
 
+                                    if (isMagnetDirectUrl(url)) {
+                                        if (a.current != null && a.current.player) {
+                                            a.leavePlayback();
+                                        }
+                                        a.resumeAt = 0;
+                                        a.openPlayer(castSite, video, ep);
+                                        a.toast("正在接收磁力直投");
+                                        return;
+                                    }
                                     if (a.current != null && a.current.player) {
                                         if (a.miniMode) a.expandPlayback();
                                         PlaybackController.playerPage(a, castSite, video, ep);
@@ -1984,7 +2053,9 @@ final class CastService implements Closeable {
                     public void stop() {
                         a.ui.post(
                                 () -> {
-                                    if (a.isCast() && a.current != null && a.current.player) {
+                                    if (a.current != null && a.current.castMagnetPending) {
+                                        PlaybackController.cancelPendingCastMagnet(a);
+                                    } else if (a.isCast() && a.current != null && a.current.player) {
                                         a.leavePlayback();
                                     }
                                 });
@@ -2036,6 +2107,8 @@ final class CastService implements Closeable {
 
                     @Override
                     public String transportState() {
+                        if (a.current != null && a.current.castMagnetPending && a.magnetStream != null
+                                && !a.magnetStream.closed.get()) return "TRANSITIONING";
                         if (!a.isCast() || a.current == null || !a.current.player) {
                             return "STOPPED";
                         }
