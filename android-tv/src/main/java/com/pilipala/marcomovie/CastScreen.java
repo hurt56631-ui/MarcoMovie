@@ -106,7 +106,7 @@ final class CastScreen {
                             bindReceiverPanel();
                         });
 
-        Button manualBtn = a.navButton("播放地址 / 磁力", "cast-manual-url", this::promptDirectStream);
+        Button manualBtn = a.navButton("播放流地址", "cast-manual-url", this::promptDirectStream);
 
         LinearLayout columns = a.row();
         columns.setGravity(Gravity.TOP);
@@ -333,30 +333,30 @@ final class CastScreen {
         box.setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(4));
         final EditText edit = new EditText(a);
         edit.setSingleLine(true);
-        edit.setHint("HTTP(S) / magnet:? / thunder://");
+        edit.setHint("https://media.example/video.m3u8");
         edit.setTextColor(MainActivity.WHITE);
         edit.setHintTextColor(MainActivity.MUTED);
         edit.setBackground(a.bg(0xff262832, 10));
         edit.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10));
-        box.addView(TvQrInputHelper.wrap(a, edit, "播放地址或磁力"), new LinearLayout.LayoutParams(-1, -2));
+        box.addView(TvQrInputHelper.wrap(a, edit, "网络流地址"), new LinearLayout.LayoutParams(-1, -2));
         new AppDialog.Builder(a)
-                .setTitle("播放地址 / 磁力")
+                .setTitle("播放网络流地址")
                 .setView(box)
                 .setPositiveButton(
                         "立即播放",
                         (d, w) -> {
                             String valid =
-                                    CastService.validateDirectCastUrl(
+                                    CastService.validateCastMediaUrl(
                                             edit.getText() == null
                                                     ? ""
                                                     : edit.getText().toString());
                             if (valid.isEmpty()) {
-                                a.toast("请输入有效的视频直链、BT 磁力或迅雷包装链接");
+                                a.toast("请输入有效的 HTTP / HTTPS 视频流地址");
                                 return;
                             }
                             if (a.castService != null) {
                                 a.castService.bridge.openMedia(
-                                        valid, CastService.isMagnetDirectUrl(valid) ? "磁力直投" : "网络直链播放", Collections.emptyMap(), 0);
+                                        valid, "网络直链播放", Collections.emptyMap(), 0);
                             } else {
                                 Cms.Site castSite = new Cms.Site();
                                 castSite.key = "cast";
@@ -365,7 +365,7 @@ final class CastScreen {
                                 castSite.type = 1;
                                 Cms.Video v = new Cms.Video();
                                 v.id = "cast:" + valid;
-                                v.title = CastService.isMagnetDirectUrl(valid) ? "磁力直投" : "网络直链播放";
+                                v.title = "网络直链播放";
                                 Cms.Episode ep = new Cms.Episode();
                                 ep.name = v.title;
                                 ep.url = valid;

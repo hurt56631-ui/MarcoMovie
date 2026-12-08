@@ -2329,9 +2329,10 @@ final class PlaybackController {
     }
 
     static void magnetPlayer(MainActivity a, Cms.Site site, Cms.Video video, Cms.Episode episode) {
-        MainActivity.Screen pending = new MainActivity.Screen(
+        a.open(
+                new MainActivity.Screen(
                         () -> {
-                            a.renderPage(video.title, "磁力播放");
+                            a.renderPage(video.title, "MAGNET PLAYBACK");
                             TextView state = a.text("正在获取磁力文件列表…", 17, MainActivity.MUTED);
                             a.body.addView(state);
                             final int ticket = a.generation;
@@ -2354,7 +2355,7 @@ final class PlaybackController {
                                                         String[] names = new String[files.size()];
                                                         for (int i = 0; i < names.length; i++)
                                                             names[i] = files.get(i).name;
-                                                        a.current.magnetFileDialog = new AppDialog.Builder(a)
+                                                        new AppDialog.Builder(a)
                                                                 .setTitle("选择要播放的视频")
                                                                 .setSingleChoiceItems(
                                                                         names,
@@ -2408,26 +2409,8 @@ final class PlaybackController {
                                 AppLog.w("PlaybackController", "MagnetStream start failed", error);
                                 state.setText("磁力播放初始化失败：" + error.getClass().getSimpleName());
                             }
-                        });
-        pending.castMagnetPending = site != null && "cast".equals(site.key);
-        a.open(pending, true);
-    }
-
-    static void cancelPendingCastMagnet(MainActivity a) {
-        MainActivity.Screen pending = a.current;
-        if (pending == null || !pending.castMagnetPending) return;
-        a.stopMagnet();
-        if (pending.magnetFileDialog != null && pending.magnetFileDialog.isShowing()) {
-            pending.magnetFileDialog.dismiss();
-        }
-        pending.magnetFileDialog = null;
-        if (!a.back.isEmpty()) {
-            a.current = a.back.pop();
-            a.renderReturn(a.current);
-            a.restore(a.current);
-        } else {
-            a.onBackPressed();
-        }
+                        }),
+                true);
     }
 
     static void changeEpisode(
@@ -2471,7 +2454,6 @@ final class PlaybackController {
     }
 
     static void prepareInPlaceSwitch(MainActivity a, Cms.Line line, Cms.Episode episode) {
-        SubtitlePush.Receiver temporarySubs = a.subtitlePush.retire();
         a.playbackSessionId++;
         a.playbackOutputState = null;
         if (a.playbackControls != null) {
@@ -2491,7 +2473,6 @@ final class PlaybackController {
             }
             a.player = null;
         }
-        if (temporarySubs != null) temporarySubs.cleanupAfterRelease();
         a.prepared = false;
         a.playing = false;
         if (a.playerChrome != null) {
@@ -4540,14 +4521,12 @@ final class PlaybackController {
             safeReleasePlayer(failedPlayer);
             return;
         }
-        SubtitlePush.Receiver temporarySubs = a.subtitlePush.retire();
         int savedPos = safeCurrentPosition(failedPlayer);
         if (savedPos > 0) a.resumeAt = savedPos;
         if (a.player == failedPlayer) {
             a.player = null;
         }
         safeReleasePlayer(failedPlayer);
-        if (temporarySubs != null) temporarySubs.cleanupAfterRelease();
         a.prepared = false;
         a.playing = false;
         updatePlaybackScreenOn(a, false);
@@ -5216,7 +5195,6 @@ final class PlaybackController {
     }
 
     static void releasePlayer(MainActivity a, boolean preserveDanmuScope) {
-        SubtitlePush.Receiver temporarySubs = a.subtitlePush.retire();
         a.playbackSessionId++;
         a.playbackOutputState = null;
         if (!preserveDanmuScope) {
@@ -5259,7 +5237,6 @@ final class PlaybackController {
             }
             a.player = null;
         }
-        if (temporarySubs != null) temporarySubs.cleanupAfterRelease();
         VideoOutput.setWindowHdrMode(a, false);
         if (a.playbackLayer != null) a.playbackLayer.setKeepScreenOn(false);
     }

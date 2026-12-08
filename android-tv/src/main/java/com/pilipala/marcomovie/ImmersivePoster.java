@@ -95,7 +95,6 @@ final class ImmersivePoster extends FrameLayout {
         final java.util.List<CastMember> cast;
         final long fetchedAtMs;
         final String originalTitle;
-        final String trailerUrl;
 
         SubjectDetails(
                 String year,
@@ -168,25 +167,6 @@ final class ImmersivePoster extends FrameLayout {
                 java.util.List<CastMember> cast,
                 long fetchedAtMs,
                 String originalTitle) {
-            this(year, countries, episodesCount, seasonsCount, duration, genres, intro, posterUrl,
-                    doubanScore, rtPercent, cast, fetchedAtMs, originalTitle, "");
-        }
-
-        SubjectDetails(
-                String year,
-                String countries,
-                int episodesCount,
-                int seasonsCount,
-                String duration,
-                String genres,
-                String intro,
-                String posterUrl,
-                double doubanScore,
-                int rtPercent,
-                java.util.List<CastMember> cast,
-                long fetchedAtMs,
-                String originalTitle,
-                String trailerUrl) {
             this.year = year == null ? "" : year.trim();
             this.countries = countries == null ? "" : countries.trim();
             this.episodesCount = Math.max(0, episodesCount);
@@ -204,7 +184,6 @@ final class ImmersivePoster extends FrameLayout {
                                     new java.util.ArrayList<>(cast));
             this.fetchedAtMs = fetchedAtMs;
             this.originalTitle = originalTitle == null ? "" : originalTitle.trim();
-            this.trailerUrl = trailerUrl == null ? "" : trailerUrl.trim();
         }
     }
 
@@ -3872,8 +3851,7 @@ final class ImmersivePoster extends FrameLayout {
                                                     parsed.rtPercent,
                                                     parsed.cast,
                                                     parsed.fetchedAtMs,
-                                                    englishTitle,
-                                                    parsed.trailerUrl);
+                                                    englishTitle);
                                 }
                                 if (parsed.doubanScore >= 2.0) {
                                     bestScore = parsed.doubanScore;
@@ -4077,7 +4055,6 @@ final class ImmersivePoster extends FrameLayout {
         String intro = "";
         String posterUrl = "";
         String originalTitle = "";
-        String trailerUrl = "";
         double doubanScore = 0.0;
         int rtPercent = -1;
         java.util.List<CastMember> cast = new java.util.ArrayList<>();
@@ -4086,7 +4063,6 @@ final class ImmersivePoster extends FrameLayout {
         if (subjectJson != null && subjectJson.trim().startsWith("{")) {
             try {
                 JSONObject obj = new JSONObject(subjectJson);
-                trailerUrl = TvDetailTrailer.readOfficialTrailerUrl(obj);
                 year = extractFourDigitYear(obj.optString("year", ""));
                 originalTitle = obj.optString("original_title", "").trim();
                 if (originalTitle.isEmpty()) {
@@ -4215,8 +4191,7 @@ final class ImmersivePoster extends FrameLayout {
                 rtPercent,
                 cast,
                 System.currentTimeMillis(),
-                originalTitle,
-                trailerUrl);
+                originalTitle);
     }
 
     private static String joinJsonStringArray(JSONArray arr, String sep, int maxItems) {
@@ -5466,7 +5441,6 @@ final class ImmersivePoster extends FrameLayout {
         float scrollProgress = 0f;
         boolean leftAlignedHero = false;
         boolean allowPortraitFallback = true;
-        private boolean trailerVisible;
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint veilPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -5547,12 +5521,6 @@ final class ImmersivePoster extends FrameLayout {
                             Shader.TileMode.CLAMP);
         }
 
-        void setTrailerVisible(boolean visible) {
-            if (trailerVisible == visible) return;
-            trailerVisible = visible;
-            invalidate();
-        }
-
         void setScrollOffset(int scrollY) {
             int h = getHeight();
             float collapseRange = h > 0 ? h * 0.42f : a.dp(240);
@@ -5574,8 +5542,7 @@ final class ImmersivePoster extends FrameLayout {
             int bg = immersiveMode
                     ? (leftAlignedHero ? HomeAmbient.cinemaSurface(ambientColor) : ambientColor)
                     : MainActivity.DARK;
-            boolean videoBehind = immersiveMode && trailerVisible;
-            if (!videoBehind) c.drawColor(bg);
+            c.drawColor(bg);
 
             if (!immersiveMode) {
                 if (bitmap == null) return;
@@ -5602,12 +5569,7 @@ final class ImmersivePoster extends FrameLayout {
             veilPaint.setColor(0xffffffff);
             veilPaint.setAlpha(255);
 
-            if (videoBehind) {
-                // The TextureView is below this backdrop; use precisely the same scrims as a still.
-                veilPaint.setColor(bg);
-                c.drawRect(0, winH, w, h, veilPaint);
-                veilPaint.setColor(0xffffffff);
-            } else if (horizontalHero != null) {
+            if (horizontalHero != null) {
                 drawHorizontalHero(c, w, h, winH, horizontalHero, bg);
             } else {
                 drawDominantAmbientPlaceholder(c, w, h, winH, bg);

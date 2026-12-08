@@ -111,7 +111,6 @@ public final class MainActivity extends Activity {
     TvMultiSourceStore multiSourceStore;
     PhoneConfigDialog phoneConfig;
     CastService castService;
-    final SubtitlePush subtitlePush = new SubtitlePush(this);
     CastScreen activeCastScreen;
     SpiderGatewayServer spiderGateway;
     LiveSession liveSession;
@@ -732,7 +731,6 @@ public final class MainActivity extends Activity {
         String episodeFocusLine = "";
         final EpisodeSelection selection = new EpisodeSelection();
         boolean player, home;
-        boolean castMagnetPending;
         AppDialog magnetFileDialog;
         String tvHomeSection = "home";
         Screen tvHomeReturn;
@@ -1239,7 +1237,6 @@ public final class MainActivity extends Activity {
     public void onCreate(Bundle b) {
         setTheme(R.style.AppTheme);
         super.onCreate(b);
-        subtitlePush.cleanOnStartup();
         startupCreatedAt = SystemClock.elapsedRealtime();
         if (getWindow() != null) {
             getWindow().setFormat(android.graphics.PixelFormat.RGBA_8888);

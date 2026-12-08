@@ -263,7 +263,6 @@ final class TvSettingsRegistry {
                     "setting-" + Prefs.NAV_SCALE_PERCENT,
                     "setting-" + Prefs.HOME_COLUMNS,
                     "setting-" + Prefs.HOME_ROWS,
-                    "setting-" + Prefs.TV_DETAIL_TRAILER,
                     "setting-" + Prefs.TV_GLASS_TIER,
                     "setting-" + Prefs.TV_FOCUS_SOUND,
                     "setting-" + Prefs.REDUCED_TRANSPARENCY,

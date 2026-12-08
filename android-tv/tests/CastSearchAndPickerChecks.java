@@ -467,28 +467,6 @@ public final class CastSearchAndPickerChecks {
                             && "网页直投测试".equals(openedTitle.get())
                             && "https://live.example/".equals(openedHeaders.get().get("Referer")),
                     "QR Web Cast API pushes URL, title, and Referer header to bridge");
-
-            String magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Test";
-            String thunder = "thunder://" + java.util.Base64.getEncoder().encodeToString(
-                    ("AA" + magnet + "ZZ").getBytes(StandardCharsets.UTF_8));
-            check(magnet.equals(CastService.validateDirectCastUrl(magnet))
-                            && magnet.equals(CastService.validateDirectCastUrl(thunder))
-                            && CastService.validateCastMediaUrl(magnet).isEmpty(),
-                    "Direct cast supports magnet and Thunder wrappers without widening DLNA");
-            check(CastService.validateDirectCastUrl("magnet:?xt=urn:btih:bad").isEmpty()
-                            && CastService.validateDirectCastUrl("thunder://invalid").isEmpty()
-                            && CastService.validateDirectCastUrl("file:///etc/passwd").isEmpty()
-                            && CastService.validateDirectCastUrl("thunder://" + java.util.Base64.getEncoder().encodeToString(
-                                    "AAhttp://127.0.0.1:8080/privateZZ".getBytes(StandardCharsets.UTF_8))).isEmpty(),
-                    "Direct cast rejects malformed BT and wrapped loopback or local URLs");
-            String magnetJson = new JSONObject().put("action", "play").put("url", magnet).toString();
-            byte[] magnetBytes = magnetJson.getBytes(StandardCharsets.UTF_8);
-            String magnetResponse = rawHttp(port, "POST " + cast.webCastPath
-                    + "/api HTTP/1.1\r\nHost: " + host + "\r\nOrigin: http://" + host
-                    + "\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nContent-Length: "
-                    + magnetBytes.length + "\r\n\r\n" + magnetJson);
-            check(magnetResponse.startsWith("HTTP/1.1 200 ") && magnet.equals(openedUrl.get()),
-                    "Token-scoped web cast accepts a magnet link");
         }
     }
 
