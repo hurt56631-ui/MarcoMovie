@@ -33,6 +33,8 @@ final class Prefs {
     // TV-local preview options, deliberately not part of the shared backup wire whitelist.
     static final String TV_HOME_TRAILER = "tv_home_trailer";
     static final String TV_HOME_TRAILER_SOUND = "tv_home_trailer_sound";
+    // Local experimental TV display option; keep the cross-device backup schema unchanged.
+    static final String TV_LIBRARY_CURVE = "tv_library_curve";
     static final String HOME_SECTIONS = "home_sections";
     static final String WALLPAPER_ENABLED = "wallpaper_enabled";
     static final String WALLPAPER_DIM = "wallpaper_dim";

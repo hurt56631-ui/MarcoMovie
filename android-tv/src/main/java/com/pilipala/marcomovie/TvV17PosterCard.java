@@ -367,6 +367,23 @@ final class TvV17PosterCard {
         }
     }
 
+    // Render-only shallow cylinder: the focusable cell, its measured size and row pitch stay flat.
+    static float libraryCurveAngle(boolean enabled, int column, int columns, boolean focused) {
+        if (!enabled || focused || columns <= 1 || column < 0 || column >= columns) return 0f;
+        float normalized = 2f * column / (columns - 1) - 1f;
+        return -12f * normalized;
+    }
+
+    static void applyLibraryCurve(MainActivity a, View artwork, int column, int columns,
+            boolean focused) {
+        boolean enabled = a.isTvDevice() && !a.isPortrait() && !a.reduced
+                && !FocusMotion.isReducedMotion(a)
+                && a.prefs.getBoolean(Prefs.TV_LIBRARY_CURVE, false);
+        float angle = libraryCurveAngle(enabled, column, columns, focused);
+        if (enabled) artwork.setCameraDistance(a.dp(1600));
+        if (artwork.getRotationY() != angle) artwork.setRotationY(angle);
+    }
+
     static void focus(MainActivity a, View card, TextView title, boolean focused) {
         focus(a, card, title, focused, POSTER_CORNER_DP);
     }

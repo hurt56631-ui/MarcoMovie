@@ -36,6 +36,7 @@ public final class TvUxOptimizationChecks {
         testThreeRowFullLibraryGeometry();
         testOrderedPosterRowGeometry();
         testHomeTrailerMetadata();
+        testLibraryCurveGeometry();
         testCrashHardeningMiniDetailsAndHudRedesign();
         testPlayerFocusHighlightSuppression();
         testTvSkipSingleDoubleTapAndCompactDialog();
@@ -124,6 +125,28 @@ public final class TvUxOptimizationChecks {
                 previous = target;
             }
         }
+    }
+
+    private static void testLibraryCurveGeometry() throws Exception {
+        check(TvV17PosterCard.libraryCurveAngle(true, 0, 7, false) == 12f
+                        && TvV17PosterCard.libraryCurveAngle(true, 6, 7, false) == -12f
+                        && TvV17PosterCard.libraryCurveAngle(true, 3, 7, false) == 0f,
+                "Shallow library curve has symmetric edges and a flat center");
+        for (int columns = 2; columns <= 16; columns++) {
+            for (int column = 0; column < columns; column++) {
+                float angle = TvV17PosterCard.libraryCurveAngle(true, column, columns, false);
+                float mirror = TvV17PosterCard.libraryCurveAngle(true, columns - 1 - column, columns, false);
+                check(Math.abs(angle) <= 12.001f && Math.abs(angle + mirror) < 0.001f,
+                        "Library curve stays bounded and symmetric");
+            }
+        }
+        check(TvV17PosterCard.libraryCurveAngle(true, 0, 7, true) == 0f
+                        && TvV17PosterCard.libraryCurveAngle(false, 0, 7, false) == 0f
+                        && TvV17PosterCard.libraryCurveAngle(true, 0, 1, false) == 0f
+                        && TvV17PosterCard.libraryCurveAngle(true, -1, 7, false) == 0f,
+                "Focused, disabled, single-column and invalid cards remain flat");
+        check(!Arrays.asList(Prefs.KEYS).contains(Prefs.TV_LIBRARY_CURVE),
+                "Experimental curve remains a local display preference");
     }
 
     private static void testHomeTrailerMetadata() throws Exception {
