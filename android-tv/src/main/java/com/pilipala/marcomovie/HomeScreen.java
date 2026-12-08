@@ -21,6 +21,7 @@ final class HomeScreen {
     static final int MAX_RETAINED_CARDS = 360;
     static final long HERO_CROSSFADE_DURATION_MS = 200L;
     static final long HERO_FOCUS_DEBOUNCE_MS = 100L;
+    static final long IDLE_SHELF_ROTATION_MS = 10_000L;
     private static final long NAVIGATION_QUIET_MS = 160L;
     private long navigationUntil;
     private boolean navigationBusy, viewportPostersDeferred;
@@ -247,6 +248,59 @@ final class HomeScreen {
                     }
                 }
             };
+
+    private final Runnable idleShelfRotation = this::rotateIdleShelf;
+
+    void resetIdleShelfRotation() {
+        a.ui.removeCallbacks(idleShelfRotation);
+        if (fixedHero() && active() && a.current != null
+                && a.current.retainedHome == this && retainedRoot != null
+                && retainedRoot.isAttachedToWindow()) {
+            a.ui.postDelayed(idleShelfRotation, IDLE_SHELF_ROTATION_MS);
+        }
+    }
+
+    private void rotateIdleShelf() {
+        if (!fixedHero() || !active() || a.current == null
+                || a.current.retainedHome != this || retainedRoot == null
+                || !retainedRoot.isAttachedToWindow()) return;
+        if (retainedRoot.hasWindowFocus() && !hasModalDialogOpen()
+                && !a.isOwnModalDialogShowing() && !navigationBusy
+                && !a.isRecentlyInteracting(IDLE_SHELF_ROTATION_MS)) {
+            View focused = a.getCurrentFocus();
+            if (focused != null) {
+                boolean found = rotateWithinShelf(curatedMovieCards, focused)
+                        || rotateWithinShelf(curatedDramaCards, focused);
+                if (!found && userFeed != null) {
+                    for (List<View> cards : userFeed.rows) {
+                        if (rotateWithinShelf(cards, focused)) break;
+                    }
+                }
+            }
+        }
+        resetIdleShelfRotation();
+    }
+
+    static int nextIdleShelfIndex(int index, int count, boolean doubleRows) {
+        if (index < 0 || index >= count) return -1;
+        int stride = doubleRows ? 2 : 1;
+        int next = index + stride;
+        return next < count ? next : index % stride;
+    }
+
+    private boolean rotateWithinShelf(List<View> cards, View focused) {
+        int index = cards.indexOf(focused);
+        if (index < 0) return false;
+        int next = nextIdleShelfIndex(index, cards.size(), doubleCuratedShelves());
+        if (next >= 0 && next != index) {
+            View target = cards.get(next);
+            if (target.isAttachedToWindow() && target.isShown()
+                    && target.isEnabled() && target.isFocusable()) {
+                target.requestFocus(View.FOCUS_RIGHT);
+            }
+        }
+        return true;
+    }
 
     boolean isNavigating() {
         return navigationBusy;
@@ -679,6 +733,7 @@ final class HomeScreen {
                 a.root == null
                         ? null
                         : (oldFocus, newFocus) -> {
+                            resetIdleShelfRotation();
                             if (!active()
                                     || pendingSwitchAnchor == null
                                     || pendingSwitchAnchor.consumed) {
@@ -710,6 +765,7 @@ final class HomeScreen {
                     @Override
                     public void onViewDetachedFromWindow(View v) {
                         a.ui.removeCallbacks(settleNavigation);
+                        a.ui.removeCallbacks(idleShelfRotation);
                         deferredFocusWork = null;
                         navigationBusy = viewportPostersDeferred = false;
                         if (ambient != null) ambient.setNavigationPaused(false);
@@ -762,6 +818,7 @@ final class HomeScreen {
         retainedEngineEpoch = a.engineEpoch;
         retainedAppearance = appearance();
         if (a.current != null) a.current.retainedHome = this;
+        resetIdleShelfRotation();
         if (a.isTvDevice()) {
             SourcePicker.prewarmForHomeIdle(a);
             CatalogScreen.prewarmTvHistoryOnIdle(a);
@@ -1408,6 +1465,7 @@ final class HomeScreen {
                 }
             }
         }
+        resetIdleShelfRotation();
         return true;
     }
 
