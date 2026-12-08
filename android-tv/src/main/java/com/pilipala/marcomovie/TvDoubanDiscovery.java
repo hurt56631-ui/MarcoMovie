@@ -415,6 +415,7 @@ final class TvDoubanDiscovery {
             if (query.loadedPages > 0) {
                 grid.append(query.retained);
                 refresh();
+                results.postOnAnimation(this::nearBottom);
             } else requestNext();
         }
 
@@ -429,7 +430,7 @@ final class TvDoubanDiscovery {
         }
 
         private void nearBottom() {
-            if (viewport.getScrollY() <= 0 || !next.isShown()) return;
+            if (!next.isShown() || !next.isLaidOut() || viewport.getHeight() <= 0) return;
             android.graphics.Rect visible = new android.graphics.Rect();
             if (next.getGlobalVisibleRect(visible)) maybeAuto();
         }
@@ -464,7 +465,7 @@ final class TvDoubanDiscovery {
         }
 
         private void requestNext() {
-            if (loading || query.end) return;
+            if (!active() || loading || query.end) return;
             loading = true;
             failed = false;
             refresh();

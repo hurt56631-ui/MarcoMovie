@@ -536,6 +536,7 @@ final class TvFeaturedLists {
         final java.util.Set<String> ids = new java.util.LinkedHashSet<>();
         final List<ImageView> artwork = new ArrayList<>();
         final List<String> artworkUrls = new ArrayList<>();
+        final List<Long> artworkRequestedAt = new ArrayList<>();
         final java.util.Set<Integer> boundArtwork = new java.util.HashSet<>();
         final android.widget.ScrollView viewport;
         android.view.ViewTreeObserver observer;
@@ -590,12 +591,22 @@ final class TvFeaturedLists {
         private void bindArtwork(int index) {
             if (index < 0 || index >= artwork.size() || !parent.isAttachedToWindow()) return;
             String url = artworkUrls.get(index);
-            if (url.isEmpty() || !boundArtwork.add(index)) return;
-            a.poster(url, artwork.get(index));
+            if (url.isEmpty()) return;
+            ImageView image = artwork.get(index);
+            long now = android.os.SystemClock.uptimeMillis();
+            if (!boundArtwork.add(index)) {
+                // Retry a failed poster on a later viewport/focus visit, not on every scroll.
+                if (image.getDrawable() != null || now - artworkRequestedAt.get(index) < 15000L)
+                    return;
+                ImageLoader.unbind(image);
+            }
+            artworkRequestedAt.set(index, now);
+            a.poster(url, image);
         }
 
         private void updateArtwork() {
-            if (viewport == null || !parent.isAttachedToWindow() || rows.isEmpty()) return;
+            if (viewport == null || viewport.getHeight() <= 0 || !parent.isAttachedToWindow()
+                    || rows.isEmpty() || !parent.isLaidOut()) return;
             int[] parentPosition = new int[2], viewportPosition = new int[2];
             parent.getLocationOnScreen(parentPosition);
             viewport.getLocationOnScreen(viewportPosition);
@@ -699,6 +710,7 @@ final class TvFeaturedLists {
             card.setOnClickListener(v -> TvEpisodeFirstPaint.fromClick(() -> TvDetailHost.openCurated(a, item)));
             artwork.add(art);
             artworkUrls.add(item.poster == null ? "" : item.poster.trim());
+            artworkRequestedAt.add(0L);
             return card;
         }
 

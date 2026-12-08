@@ -227,7 +227,8 @@ final class HomeScreen {
                     if (scan && curatedHost != null) resumeVisibleMissingPosters(curatedHost);
                     if (libraryOnly && content != null) {
                         trimDistantPosters(content);
-                        if (scan) resumeVisibleMissingPosters(content);
+                        // A released or failed image may need binding even when scrollY did not change.
+                        resumeVisibleMissingPosters(content);
                     }
                     if (userFeed != null) {
                         trimDistantPosters(userFeed.parent);
@@ -4792,7 +4793,15 @@ final class HomeScreen {
             if (libraryOnly && content != null) {
                 final int posterEpoch = gridEpoch;
                 content.postOnAnimation(() -> {
-                    if (active() && posterEpoch == gridEpoch) resumeVisibleMissingPosters(content);
+                    if (active() && posterEpoch == gridEpoch) {
+                        resumeVisibleMissingPosters(content);
+                        // No scroll event is guaranteed if the first page is shorter than a screen.
+                        if (a.scroll != null && a.scroll.getHeight() > 0
+                                && a.scroll.getChildCount() > 0
+                                && a.scroll.getChildAt(0).getBottom()
+                                        - (a.scroll.getHeight() + a.scroll.getScrollY()) <= a.dp(260))
+                            maybeAutoLoadMore();
+                    }
                 });
             }
             if (restore

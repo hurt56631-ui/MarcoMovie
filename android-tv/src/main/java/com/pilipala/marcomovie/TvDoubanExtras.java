@@ -168,6 +168,7 @@ final class TvDoubanExtras {
             grid.append(state.retained);
             refresh();
             if (state.nextPage == 0 && !state.end) request();
+            else results.postOnAnimation(this::nearBottom);
         }
 
         private void observe() {
@@ -181,7 +182,7 @@ final class TvDoubanExtras {
         }
 
         private void nearBottom() {
-            if (!next.isShown() || viewport.getScrollY() <= 0) return;
+            if (!next.isShown() || !next.isLaidOut() || viewport.getHeight() <= 0) return;
             Rect area = new Rect();
             if (next.getGlobalVisibleRect(area)) maybeAuto();
         }

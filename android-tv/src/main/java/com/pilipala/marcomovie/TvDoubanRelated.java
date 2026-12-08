@@ -221,9 +221,13 @@ final class TvDoubanRelated {
 
         private void maybeLoad() {
             if (started || finished || a.privateMode || !validId(id) || !host.isAttachedToWindow()) return;
-            android.graphics.Rect area = new android.graphics.Rect(), window = new android.graphics.Rect();
-            if (!host.getGlobalVisibleRect(area) || !viewport.getGlobalVisibleRect(window)
-                    || !android.graphics.Rect.intersects(area, window)) return;
+            if (!host.isLaidOut() || viewport.getHeight() <= 0) return;
+            int[] area = new int[2], window = new int[2];
+            host.getLocationOnScreen(area);
+            viewport.getLocationOnScreen(window);
+            // Prefetch just before the next focusable row reaches the viewport.
+            if (area[1] > window[1] + viewport.getHeight() + a.dp(160)
+                    || area[1] + host.getHeight() < window[1] - a.dp(160)) return;
             started = true;
             final int token = revision, ticket = a.generation;
             final String subject = id, type = kind;
@@ -261,7 +265,17 @@ final class TvDoubanRelated {
             List<Cms.Video> items = new ArrayList<>();
             for (Cms.Video video : data.items) {
                 if (!subject.equals(video.doubanId)) items.add(video);
-                if (items.size() >= 12) break;
+                if (items.size() >= PAGE) break;
+            }
+            if (!data.available) {
+                section.setVisibility(View.VISIBLE);
+                section.addView(a.text(title, 18, MainActivity.WHITE));
+                Button retry = a.button("暂时无法加载 · 重试", "detail-related-retry:" + title,
+                        () -> open(a, subject, kind, isSeries, data.collection, 0, true));
+                TvGlassControls.apply(a, retry, false, true);
+                TvFeaturedLists.addControl(a, section, retry);
+                rewire.run();
+                return;
             }
             if (items.isEmpty()) {
                 section.setVisibility(View.GONE);

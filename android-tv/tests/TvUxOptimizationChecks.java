@@ -34,6 +34,7 @@ public final class TvUxOptimizationChecks {
         testDanmakuSanitizationAndParsing();
         testCuratedShelfComfortWindowAndScopedFocusFrame();
         testThreeRowFullLibraryGeometry();
+        testOrderedPosterRowGeometry();
         testCrashHardeningMiniDetailsAndHudRedesign();
         testPlayerFocusHighlightSuppression();
         testTvSkipSingleDoubleTapAndCompactDialog();
@@ -61,6 +62,20 @@ public final class TvUxOptimizationChecks {
         testTv066FourFixes();
         testTv067RecentIssuesFixes();
         System.out.println("ALL PASS (" + checks + " TV UX optimization checks)");
+    }
+
+    private static void testOrderedPosterRowGeometry() {
+        int first = TvScrollView.computePosterRowTarget(600, 300, 480, 12, 3000);
+        int next = TvScrollView.computePosterRowTarget(600, 520, 700, 12, 3000);
+        int third = TvScrollView.computePosterRowTarget(600, 740, 920, 12, 3000);
+        check(next - first == 220 && third - next == 220,
+                "Equal-height poster rows move by one constant row pitch");
+        check(TvScrollView.computePosterRowTarget(600, 10, 190, 12, 3000) == 0,
+                "Poster row target clamps at the start");
+        check(TvScrollView.computePosterRowTarget(600, 3200, 3380, 12, 1000) == 1000,
+                "Poster row target clamps at the end");
+        check(TvScrollView.computePosterRowTarget(600, 300, 480, 12, 0) == 0,
+                "Poster rows shorter than the viewport do not scroll");
     }
 
     private static void testThreeRowFullLibraryGeometry() {
