@@ -108,8 +108,11 @@ public final class TvUxOptimizationChecks {
                 "Idle carousel waits ten seconds");
         check(TvDoubanExtras.SHORT_PREVIEW == 3 && TvDoubanExtras.LONG_PREVIEW == 8,
                 "Long reviews preview eight entries while short comments stay compact");
-        check(TvV17PosterCard.POSTER_CORNER_DP == 8,
-                "Small posters use a restrained corner radius");
+        // Book-spine artwork deliberately uses 5dp instead of the old flat 8dp corner.
+        // Keep this exact visual contract; do not loosen any row-pitch or viewport assertions.
+        check(
+                TvV17PosterCard.POSTER_CORNER_DP == 5,
+                "Book-spine posters use a restrained 5dp corner radius");
         int gap = HomeScreen.FIXED_POSTER_ROW_GAP_DP;
         check(gap == 26, "Fixed home section title and inner row share a 26dp gap");
         for (int cardHeight : new int[] {112, 160, 180}) {
