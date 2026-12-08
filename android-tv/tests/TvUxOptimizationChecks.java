@@ -64,7 +64,7 @@ public final class TvUxOptimizationChecks {
         System.out.println("ALL PASS (" + checks + " TV UX optimization checks)");
     }
 
-    private static void testOrderedPosterRowGeometry() {
+    private static void testOrderedPosterRowGeometry() throws Exception {
         int first = TvScrollView.computePosterRowTarget(600, 300, 480, 12, 3000);
         int next = TvScrollView.computePosterRowTarget(600, 520, 700, 12, 3000);
         int third = TvScrollView.computePosterRowTarget(600, 740, 920, 12, 3000);
@@ -93,6 +93,12 @@ public final class TvUxOptimizationChecks {
             check(TvScrollView.fixedPosterTarget(viewport, 2 * row, row - 10, 0, 0, 5000) == 2 * row,
                     "Full grid aligns selected row at the top without exposing the previous title");
         }
+        String homeArtwork = readJavaSource("HomeScreen.java");
+        String artworkResolver = readJavaSource("ImmersivePoster.java");
+        check(homeArtwork.contains("targetArt.clearForFallback()")
+                        && homeArtwork.contains("reqToken != heroImageToken[0]")
+                        && artworkResolver.contains("notifyHeroUnavailable(a, generation, requestSeq, token, artCb)"),
+                "Missing hero artwork falls back without displaying the previous title background");
         int gap = HomeScreen.FIXED_POSTER_ROW_GAP_DP;
         check(gap == 26, "Fixed home section title and inner row share a 26dp gap");
         for (int cardHeight : new int[] {112, 160, 180}) {

@@ -12,6 +12,7 @@ on:
       - 'android-tv/src/main/java/com/pilipala/marcomovie/TvV17DetailScreen.java'
       - 'android-tv/src/main/java/com/pilipala/marcomovie/TvV17MineScreen.java'
       - 'android-tv/src/main/java/com/pilipala/marcomovie/TvV17PosterCard.java'
+      - 'android-tv/src/main/java/com/pilipala/marcomovie/ImmersivePoster.java'
       - 'android-tv/tests/TvUxOptimizationChecks.java'
   workflow_dispatch:
 

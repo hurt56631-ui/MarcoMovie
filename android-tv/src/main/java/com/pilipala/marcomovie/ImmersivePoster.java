@@ -903,6 +903,7 @@ final class ImmersivePoster extends FrameLayout {
 
     interface HeroArtworkCallback extends HeroColorsCallback {
         default void onHeroLogo(String logoUrl) {}
+        default void onHeroUnavailable() {}
     }
 
     static float computeHighKeyFactorFromLuma(double avgLuma) {
@@ -1619,6 +1620,7 @@ final class ImmersivePoster extends FrameLayout {
                                         likelyTvSeries,
                                         earlyHeroLogoCb);
                         if (res == null || res.wide == null || res.wide.isRecycled()) {
+                            notifyHeroUnavailable(a, generation, requestSeq, token, artCb);
                             if (artCb != null && res != null && !res.logoUrl.isEmpty()) {
                                 final String logoOnly = res.logoUrl;
                                 a.ui.post(
@@ -1718,6 +1720,7 @@ final class ImmersivePoster extends FrameLayout {
                                     null);
                         }
                     } catch (Throwable ignored) {
+                        notifyHeroUnavailable(a, generation, requestSeq, token, artCb);
                     }
                 };
         if (interactiveHero) {
@@ -1725,6 +1728,15 @@ final class ImmersivePoster extends FrameLayout {
         } else {
             HD_POOL.execute(task);
         }
+    }
+
+    private static void notifyHeroUnavailable(MainActivity a, int generation,
+            int[] requestSeq, int token, HeroArtworkCallback callback) {
+        if (callback == null) return;
+        a.ui.post(() -> {
+            if (generation == a.generation && !a.isFinishing()
+                    && (requestSeq == null || token == requestSeq[0])) callback.onHeroUnavailable();
+        });
     }
 
     static final class ResolvedWideResult {

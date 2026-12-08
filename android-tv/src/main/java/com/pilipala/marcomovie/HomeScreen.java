@@ -2457,7 +2457,7 @@ final class HomeScreen {
                 .setDuration(220L)
                 .withEndAction(
                         () -> {
-                            if (placeholder == heroAmbientPlaceholder) {
+                            if (placeholder == heroAmbientPlaceholder && placeholder.getAlpha() <= 0.01f) {
                                 placeholder.setVisibility(View.GONE);
                             }
                         })
@@ -2744,6 +2744,25 @@ final class HomeScreen {
                                         if (allowHeroColor) {
                                             ambient.followHeroColors(effC0, effC1);
                                         }
+                                    }
+                                }
+
+                                @Override
+                                public void onHeroUnavailable() {
+                                    if (!active() || heroTicket != ticket
+                                            || reqToken != heroImageToken[0] || targetArt != heroArt) return;
+                                    // Do not keep the previous film's backdrop under a new title.
+                                    if (targetPlaceholder != null) {
+                                        targetPlaceholder.animate().cancel();
+                                        targetPlaceholder.setPaletteForTitle(item.title);
+                                        targetPlaceholder.setAlpha(1f);
+                                        targetPlaceholder.setVisibility(View.VISIBLE);
+                                    }
+                                    if (targetArt != null) targetArt.clearForFallback();
+                                    lastHeroAmbientC0 = MobileDetailScreen.defaultAmbientForTitle(item.title);
+                                    lastHeroAmbientC1 = HomeAmbient.harmonizeSecondary(lastHeroAmbientC0, 0xff283548);
+                                    if (ambient != null && !hasModalDialogOpen()) {
+                                        ambient.followHeroColors(lastHeroAmbientC0, lastHeroAmbientC1);
                                     }
                                 }
 
@@ -6044,7 +6063,7 @@ final class HomeScreen {
         @Override
         public void setImageBitmap(android.graphics.Bitmap bm) {
             if (bm == null || bm.isRecycled()) return;
-            if (bm == crossfade.currBmp && crossfade.progress >= 0.999f) {
+            if (bm == crossfade.currBmp) {
                 if (getAlpha() < 1f) setAlpha(1f);
                 if (bitmapListener != null) bitmapListener.onBitmapApplied(bm);
                 return;
@@ -6053,6 +6072,7 @@ final class HomeScreen {
                 animator.cancel();
                 animator = null;
             }
+            animate().cancel();
             boolean canAnimate = !reduceMotion && isShown() && isAttachedToWindow();
             if (crossfade.currBmp == null || !canAnimate) {
                 crossfade.snap(bm);
@@ -6075,6 +6095,16 @@ final class HomeScreen {
             animator = anim;
             anim.start();
             if (bitmapListener != null) bitmapListener.onBitmapApplied(bm);
+        }
+
+        void clearForFallback() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            animate().cancel();
+            crossfade.snap(null);
+            setAlpha(1f);
         }
 
         @Override

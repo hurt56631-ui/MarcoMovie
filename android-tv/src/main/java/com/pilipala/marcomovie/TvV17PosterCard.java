@@ -262,16 +262,16 @@ final class TvV17PosterCard {
 
     /** Creates a consistent, sleek top-right Douban rating badge pill over poster artwork. */
     static TextView createDoubanBadge(MainActivity a) {
-        TextView badge = a.text("", 10.5f, 0xfffbbf24);
+        TextView badge = a.text("", 10f, 0xfff6cf71);
         badge.setTag("card-douban-score");
         badge.setTypeface(null, Typeface.BOLD);
         badge.setSingleLine(true);
         badge.setIncludeFontPadding(false);
-        badge.setPadding(a.dp(6), a.dp(2.5f), a.dp(6), a.dp(2.5f));
+        badge.setPadding(a.dp(5), a.dp(2), a.dp(5), a.dp(2));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xd010141c);
+        bg.setColor(0xc0181b22);
         bg.setCornerRadius(a.dp(6));
-        bg.setStroke(Math.max(1, a.dp(0.8f)), 0x44fbbf24);
+        bg.setStroke(Math.max(1, a.dp(0.6f)), 0x26ffffff);
         badge.setBackground(bg);
         badge.setVisibility(View.GONE);
         return badge;
