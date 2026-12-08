@@ -5672,7 +5672,7 @@ final class HomeScreen {
                 home.completeColdMovieShelf();
                 CuratedShelfViewport rail = shelfViewport(focus);
                 if (rail != null) rail.completePendingCards();
-                home.wireNavigation();
+                // Both deferred builders rewire when they actually append cards.
             } else if (home.moveBetweenShelves(focus, key)) return true;
         }
         int id =
@@ -5687,7 +5687,7 @@ final class HomeScreen {
         if (id == View.NO_ID) return strict;
         if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
         View target = a.root.findViewById(id);
-        if (!TvOrderedFocus.eligible(target)) {
+        if (!TvOrderedFocus.eligible(target) || (strict && !target.isAttachedToWindow())) {
             if (strict) TvRemoteTrace.note(a, "blocked missing link", focus, target);
             return strict;
         }

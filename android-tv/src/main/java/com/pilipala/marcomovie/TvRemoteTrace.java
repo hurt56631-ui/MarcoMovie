@@ -21,8 +21,8 @@ final class TvRemoteTrace {
                 || tag.startsWith("user-video:") || tag.startsWith("detail-related-poster:");
     }
 
-    static boolean traceable(MainActivity a, KeyEvent event) {
-        return a != null && event != null && a.isTvDevice() && !a.privateMode
+    static boolean navigationAllowed(MainActivity a, KeyEvent event) {
+        return a != null && event != null && a.isTvDevice()
                 && a.current != null && !a.current.player && !a.isOwnModalDialogShowing()
                 && direction(event.getKeyCode());
     }
@@ -40,7 +40,7 @@ final class TvRemoteTrace {
 
     // Restrict this to the explicit poster graph, never take over player, IME or reading mode.
     static boolean moveExplicit(MainActivity a, KeyEvent event) {
-        if (!traceable(a, event)) return false;
+        if (!navigationAllowed(a, event)) return false;
         View from = a.getCurrentFocus();
         if (!strictTarget(from)) return false;
         ViewParent parent = from.getParent();
@@ -49,7 +49,7 @@ final class TvRemoteTrace {
         if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
         int id = nextId(from, event.getKeyCode());
         View target = id == View.NO_ID ? null : a.root.findViewById(id);
-        if (!TvOrderedFocus.eligible(target)) {
+        if (!TvOrderedFocus.eligible(target) || !target.isAttachedToWindow()) {
             note(a, "blocked missing link", from, target);
             return true;
         }
@@ -71,7 +71,15 @@ final class TvRemoteTrace {
         String type = colon >= 0 ? tag.substring(0, colon) : tag;
         if (!type.matches("(home|nav|detail|db|person|user-video|source-switcher|primary)[a-zA-Z0-9_-]{0,48}"))
             type = v.getClass().getSimpleName();
-        return type + "#" + v.getId();
+        String position = "";
+        // Public UI position only: do not log database IDs or provider identifiers.
+        if (tag.startsWith("home-video:") || tag.startsWith("home-curated-")
+                || tag.startsWith("home-douban-suggestion:") || tag.startsWith("home-user-list:")) {
+            int last = tag.lastIndexOf(':');
+            String tail = last < 0 ? "" : tag.substring(last + 1);
+            if (tail.matches("[0-9]{1,5}")) position = "[" + tail + "]";
+        }
+        return type + position + "#" + v.getId();
     }
 
     static void key(MainActivity a, KeyEvent event, View before, int expected, View after, boolean handled) {

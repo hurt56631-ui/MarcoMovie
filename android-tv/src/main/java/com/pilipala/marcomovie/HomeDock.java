@@ -58,6 +58,7 @@ final class HomeDock {
     boolean expanded;
     private int lastScrollY;
     private boolean topFocused;
+    private boolean posterBrowsing;
     private boolean topCompactTarget;
     private float displayedTopProgress;
     private float animatingTopTarget = -1f;
@@ -739,6 +740,10 @@ final class HomeDock {
                     if (tvTopLabeled && contains(oldFocus) != inDock) {
                         updateTopFocusBoost(inDock);
                     }
+                    if (tvTopLabeled && posterBrowsing && !TvRemoteTrace.strictTarget(newFocus)) {
+                        posterBrowsing = false;
+                        updateTopTargetState(lastScrollY, true);
+                    }
                     if (newFocus != null
                             && !inDock
                             && contains(oldFocus)
@@ -883,6 +888,12 @@ final class HomeDock {
         updateTopTargetState(lastScrollY, true);
     }
 
+    void onPosterNavigation() {
+        if (!tvTopLabeled || topFocused || posterBrowsing) return;
+        posterBrowsing = true;
+        updateTopTargetState(lastScrollY, true);
+    }
+
     void onScrollY(int scrollY) {
         if (!tvTopLabeled) return;
         lastScrollY = Math.max(0, scrollY);
@@ -900,8 +911,9 @@ final class HomeDock {
     void syncScrollYImmediate(int scrollY, boolean preservePreviousTarget) {
         if (!tvTopLabeled) return;
         lastScrollY = Math.max(0, scrollY);
+        if (!preservePreviousTarget) posterBrowsing = false;
         topCompactTarget =
-                resolveTopCompactTarget(
+                (!topFocused && posterBrowsing) || resolveTopCompactTarget(
                         preservePreviousTarget && topCompactTarget,
                         lastScrollY,
                         a.dp(TOP_COLLAPSE_THRESHOLD_DP),
@@ -953,7 +965,7 @@ final class HomeDock {
 
     private void updateTopTargetState(int scrollY, boolean allowAnimate) {
         boolean nextCompact =
-                resolveTopCompactTarget(
+                (!topFocused && posterBrowsing) || resolveTopCompactTarget(
                         topCompactTarget,
                         scrollY,
                         a.dp(TOP_COLLAPSE_THRESHOLD_DP),

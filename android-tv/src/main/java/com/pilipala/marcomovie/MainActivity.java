@@ -4500,16 +4500,42 @@ public final class MainActivity extends Activity {
         markUserInteraction();
     }
 
+    private Screen remoteGestureScreen;
+    private int remoteHeldKey = -1;
+    private long remoteHeldDownTime = -1;
+    private boolean remoteHeldPoster;
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (!TvRemoteTrace.traceable(this, event)) return dispatchKeyEventInternal(event);
+        if (!TvRemoteTrace.navigationAllowed(this, event)) return dispatchKeyEventInternal(event);
         View before = getCurrentFocus();
-        int expected = TvRemoteTrace.nextId(before, event.getKeyCode());
+        int key = event.getKeyCode();
+        int expected = TvRemoteTrace.nextId(before, key);
+        if (remoteGestureScreen != current) {
+            remoteGestureScreen = current;
+            remoteHeldKey = -1;
+            remoteHeldPoster = false;
+        }
+        boolean samePress = remoteHeldKey == key && remoteHeldDownTime == event.getDownTime();
         boolean handled;
-        if (event.getAction() == KeyEvent.ACTION_DOWN && TvRemoteTrace.strictTarget(before)
-                && TvRemoteTrace.direction(event.getKeyCode()) && event.getRepeatCount() > 0) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if ((samePress && remoteHeldPoster)
+                    || (event.getRepeatCount() > 0 && TvRemoteTrace.strictTarget(before))) {
+                // Some TV firmware repeats a DOWN while repeatCount is still zero.
+                handled = true;
+                TvRemoteTrace.note(this, "duplicate/hold suppressed", before, before);
+            } else {
+                remoteHeldKey = key;
+                remoteHeldDownTime = event.getDownTime();
+                remoteHeldPoster = TvRemoteTrace.strictTarget(before);
+                if (remoteHeldPoster && current.home && homeDock != null)
+                    homeDock.onPosterNavigation();
+                handled = dispatchKeyEventInternal(event);
+            }
+        } else if (event.getAction() == KeyEvent.ACTION_UP && samePress && remoteHeldPoster) {
+            remoteHeldKey = -1;
+            remoteHeldPoster = false;
             handled = true;
-            TvRemoteTrace.note(this, "repeat suppressed", before, before);
         } else handled = dispatchKeyEventInternal(event);
         TvRemoteTrace.key(this, event, before, expected, getCurrentFocus(), handled);
         return handled;

@@ -76,6 +76,16 @@ public final class TvUxOptimizationChecks {
                 "Poster row target clamps at the end");
         check(TvScrollView.computePosterRowTarget(600, 300, 480, 12, 0) == 0,
                 "Poster rows shorter than the viewport do not scroll");
+        int fixed1 = TvScrollView.fixedPosterTarget(360, 300, 180, 40, 8, 3000);
+        int fixed2 = TvScrollView.fixedPosterTarget(360, 534, 180, 40, 8, 3000);
+        int fixed3 = TvScrollView.fixedPosterTarget(360, 768, 180, 40, 8, 3000);
+        check(fixed1 == 260 && fixed2 - fixed1 == 234 && fixed3 - fixed2 == 234,
+                "Fixed poster anchor advances by exactly one physical row pitch");
+        check(TvScrollView.fixedPosterTarget(200, 300, 180, 40, 8, 3000) == 288,
+                "Fixed poster anchor leaves lower margin when the small viewport is constrained");
+        check(TvScrollView.fixedPosterTarget(360, 10, 180, 40, 8, 3000) == 0
+                        && TvScrollView.fixedPosterTarget(360, 5000, 180, 40, 8, 3000) == 3000,
+                "Fixed poster anchor clamps at both content boundaries");
     }
 
     private static void testThreeRowFullLibraryGeometry() {

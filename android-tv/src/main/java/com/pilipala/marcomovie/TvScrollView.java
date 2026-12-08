@@ -334,10 +334,7 @@ final class TvScrollView extends ScrollView {
 
     private static boolean orderedPoster(View view) {
         String tag = String.valueOf(view.getTag());
-        return tag.startsWith("home-video:") || tag.startsWith("home-curated-")
-                && !tag.equals("home-curated-hero-play")
-                || tag.startsWith("home-user-list:") || tag.startsWith("home-douban-suggestion:")
-                || tag.startsWith("user-video:") || tag.startsWith("detail-related-poster:");
+        return TvRemoteTrace.strictTarget(view);
     }
 
     static int computePosterRowTarget(int viewportHeight, int top, int bottom,

@@ -74,6 +74,10 @@ jobs:
         run: python android-tv/tests/run_tv_ux_optimization_checks.py
       - name: Navigation configuration and migration regression
         run: python android-tv/tests/run_r6_nav_live_checks.py
+      - name: Ordered poster diagnostics source check
+        run: |
+          grep -q 'duplicate/hold suppressed' android-tv/src/main/java/com/pilipala/marcomovie/MainActivity.java
+          grep -q 'fixedPosterTarget' android-tv/src/main/java/com/pilipala/marcomovie/TvScrollView.java
       - name: Script proxy regression
         run: python android-tv/tests/run_script_proxy_checks.py
       - name: Install Android build tools

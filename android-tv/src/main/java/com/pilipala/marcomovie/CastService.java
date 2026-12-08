@@ -1376,7 +1376,7 @@ final class CastService implements Closeable {
                 + escName
                 + "</span>"
                 + "<h1>扫码直投视频链接</h1>"
-                + "<p class='sub'>粘贴 m3u8 / mp4 / 直播流地址即可推送到电视播放；哔哩哔哩、腾讯、爱奇艺、优酷、夸克等 App 也可直接在视频播放页点「TV 投屏」选择「"
+                + "<p class='sub'>粘贴 HTTP(S) 视频直链（m3u8 / mp4 / mkv / ts / mpd 等）即可推送到电视播放；哔哩哔哩、腾讯、爱奇艺、优酷、夸克等 App 也可直接在视频播放页点「TV 投屏」选择「"
                 + escName
                 + "」。</p>"
                 + "<label>视频流地址 (HTTP / HTTPS)</label>"
