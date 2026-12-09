@@ -259,7 +259,8 @@ final class SourceController {
                         } catch (JsEngine.DrpyRuleDetected rule) {
                             raw = new DrpyEngine(a, snapshot, s, rule.source);
                         } catch (Throwable jsError) {
-                            if (a.prefs.getBoolean(Prefs.WEBVIEW_JS_FALLBACK, true)
+                            if (!HikerRules.isSite(s)
+                                    && a.prefs.getBoolean(Prefs.WEBVIEW_JS_FALLBACK, true)
                                     && WebViewJsEngine.shouldFallbackFromJsError(jsError)) {
                                 AppLog.w(
                                         "SourceController",
@@ -1548,6 +1549,21 @@ final class SourceController {
                                 .setOnClickListener(
                                         view -> {
                                             String rawAddress = input.value();
+                                            if (HikerRules.isInlineInput(rawAddress)) {
+                                                final boolean append = hasExisting && appendCheck.isChecked();
+                                                d.dismiss();
+                                                a.open(
+                                                        new MainActivity.Screen(
+                                                                () -> {
+                                                                    a.renderPage("正在导入海阔规则", "HIKER IMPORT");
+                                                                    a.load(
+                                                                            "正在读取规则…",
+                                                                            () -> Cms.parseConfig(rawAddress, ""),
+                                                                            config -> mergeOrSaveConfig(a, config, "", append));
+                                                                }),
+                                                        true);
+                                                return;
+                                            }
                                             final List<SubscriptionManager.ImportSpec> specs;
                                             try {
                                                 specs =

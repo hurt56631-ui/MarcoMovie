@@ -252,6 +252,7 @@ public final class JsEngine implements SourceEngine {
 
     public static boolean eligible(Cms.Site s) {
         if (s == null) return false;
+        if (HikerRules.isSite(s)) return true;
         if (s.type == 3 && "csp_LocalPython".equals(s.api) && s.ext instanceof String) return true;
         boolean checkedScript =
                 s.ext instanceof JSONObject
@@ -577,6 +578,17 @@ public final class JsEngine implements SourceEngine {
                 "catvod-bridge.js");
         context.evaluate(asset("js-host/module-interop.js"), "module-interop.js");
         context.evaluate(asset("js-host/crypto-js.js"), "crypto-js.js");
+        if (HikerRules.isSite(site)) {
+            context.evaluate(asset("js-host/hiker.js"), "hiker-host.js");
+            context.evaluate(
+                    "globalThis.__movieSpider=__movieCreateHikerSpider(JSON.parse("
+                            + JSONObject.quote(HikerRules.rule(site).toString())
+                            + "));void 0;",
+                    "hiker-entry.js");
+            checkBudget();
+            initialized = true;
+            return;
+        }
         context.setModuleLoader(
                 new QuickJSContext.DefaultModuleLoader() {
                     public String moduleNormalizeName(String parent, String name) {

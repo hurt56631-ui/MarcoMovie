@@ -1089,6 +1089,11 @@ public final class Cms {
             throw new IOException("配置超过 16 MB 限制");
         }
         String trimmed = text.trim().replaceFirst("^\\uFEFF", "");
+        String hikerConfig = HikerRules.canonicalize(trimmed);
+        if (hikerConfig != null) {
+            text = hikerConfig;
+            trimmed = hikerConfig;
+        }
         if (!trimmed.startsWith("{")
                 && !trimmed.startsWith("[")
                 && !trimmed.startsWith("/")
@@ -1733,7 +1738,7 @@ public final class Cms {
         return text;
     }
 
-    private static String decodeBase64Range(byte[] bytes, int start, int end) throws IOException {
+    static String decodeBase64Range(byte[] bytes, int start, int end) throws IOException {
         ByteArrayOutputStream decoded = new ByteArrayOutputStream();
         int bits = 0, count = 0;
         String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

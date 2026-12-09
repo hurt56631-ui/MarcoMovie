@@ -1,0 +1,306 @@
+// Experimental Hiker movie adapter, implemented against the public rule format.
+// Use the existing isolated, deadline-bound QuickJS host; no import-time execution.
+(function(g) {
+  'use strict';
+  const str = x => x == null ? '' : String(x);
+  const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
+  const http = x => /^https?:\/\/[^/\s?#]+/i.test(str(x));
+  const media = x => /\.(m3u8|mp4|mkv|webm|mov|mpd|ts|m4v|flv|mp3|m4a|aac|flac)(?:[?#]|$)/i.test(x);
+  const plain = x => str(x).replace(/<[^>]*>/g, '').trim();
+  const safeTitle = x => plain(x).replace(/#/g,'＃').replace(/\$/g,'＄');
+  const error = message => { throw new Error('海阔规则：' + message); };
+  const MAX_ROWS = 300, MAX_ID = 24000, MAX_DEPTH = 8;
+  const execute = new Function('scope','code','with (scope) { return eval(code); }');
+  const js = code => str(code).replace(/^\.?js:/,'');
+  const isJs = code => /^\.?js:/.test(str(code));
+  function pack(item) {
+    const id = 'hk:' + encodeURIComponent(JSON.stringify(item));
+    if (id.length > MAX_ID) error('影视链接过长');
+    return id;
+  }
+  function unpack(id) {
+    if (typeof id !== 'string' || !id.startsWith('hk:') || id.length > MAX_ID) error('影视编号无效');
+    let item;
+    try { item = JSON.parse(decodeURIComponent(id.slice(3))); } catch (_) { error('影视编号损坏'); }
+    if (!item || typeof item.url !== 'string' || !item.url || typeof item.title !== 'string') error('影视编号缺少必要字段');
+    return item;
+  }
+  function headers(value) {
+    const out = {};
+    for (const k of Object.keys(obj(value))) {
+      const v = str(value[k]);
+      if (/^(user-agent|referer|origin|cookie|authorization|accept|content-type)$/i.test(k) &&
+          v.length <= 16384 && !/[\r\n]/.test(v)) out[k] = v;
+    }
+    return out;
+  }
+  function splitLink(value) {
+    let raw = str(value).trim();
+    const m = /@(lazyRule|rule)=/.exec(raw);
+    let url = m ? raw.slice(0,m.index) : raw;
+    const force = /#is(?:Video|Music)(?:=true)?#/i.test(url);
+    url = url.replace(/#(?:isVideo(?:=true)?|isMusic(?:=true)?|noHistory|noRecordHistory|noRefresh|immersiveTheme|autoCache)#/gi,'');
+    return {url,kind:m ? m[1] : '',code:m ? raw.slice(m.index+m[0].length) : '',force};
+  }
+  function address(raw) {
+    let url = str(raw), method = 'GET', encoding = 'UTF-8', hdr = {}, body;
+    const h = /;\{([^{}]*)\}$/.exec(url);
+    if (h) {
+      for (const v of h[1].split('&&')) {
+        const at = v.indexOf('@');
+        if (at > 0) hdr[v.slice(0,at)] = v.slice(at+1).replace(/；；/g,';');
+      }
+      hdr = headers(hdr); url = url.slice(0,h.index);
+    }
+    const m = /;(get|post)(?:;([A-Za-z0-9_-]+))?$/i.exec(url);
+    if (m) {method = m[1].toUpperCase(); encoding = m[2] || encoding; url = url.slice(0,m.index);}
+    if (method === 'POST') {
+      const q = url.indexOf('?');
+      if (q >= 0) {
+        body = url.slice(q+1); url = url.slice(0,q);
+        if (body.startsWith('JsonBody=')) {body = body.slice(9); hdr['Content-Type']='application/json; charset=UTF-8';}
+        else hdr['Content-Type']='application/x-www-form-urlencoded';
+      }
+    }
+    const result = {url:url.replace(/？？/g,'?'),method,encoding,headers:hdr};
+    if (body !== undefined) result.body = body;
+    return result;
+  }
+  function pairs(rule) {
+    const names = str(rule.class_name).split('&'), ids = str(rule.class_url).split('&'), out = [];
+    for (let i=0; i<Math.min(names.length,ids.length,50); i++)
+      if (names[i].trim() && ids[i].trim()) out.push({type_id:ids[i].trim(),type_name:names[i].trim()});
+    return out;
+  }
+  function template(raw,page,category,word) {
+    const pg = Math.max(1,Math.min(10000,Number(page)||1));
+    let v = str(raw);
+    const first = /\[firstPage=([^\]]+)\]/.exec(v);
+    if (first) v = pg===1 ? first[1] : v.replace(first[0],'');
+    v = v.replace(/fypage@([+-]\d+)@(?:\*(\d+)@)?/g,(_,add,mul)=>str((pg+Number(add))*(Number(mul)||1)));
+    return v.replace(/fypage/g,str(pg)).replace(/fyclass|fyAll/g,()=>str(category))
+      .replace(/fyarea|fyyear|fysort/g,'').replace(/\*\*|%%/g,()=>encodeURIComponent(str(word)));
+  }
+  function selectorFix(selector) {
+    return str(selector).split('&&').map(s=>s.replace(/,(-?\d+)$/,':eq($1)')).join('&&');
+  }
+  function create(rule) {
+    if (!rule || !str(rule.title)) error('缺少规则标题');
+    const source = JSON.parse(JSON.stringify(rule)), root = str(source.url);
+    const rootUrl = http(root) ? address(root).url : '';
+    const vars = Object.create(null), moduleCache = Object.create(null);
+    let pages = source.pages;
+    if (typeof pages === 'string') { try {pages=JSON.parse(pages);} catch (_) {pages=[];} }
+    if (!Array.isArray(pages)) pages=[];
+    pages = pages.filter(p=>p && typeof p==='object').slice(0,100);
+    function absolute(value,ref) {
+      const v = str(value).trim();
+      if (!v) return '';
+      if (/^(https?:\/\/|hiker:\/\/)/i.test(v)) return v;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return '';
+      const base = http(ref) ? address(ref).url : rootUrl;
+      return base ? g.joinUrl(base,v) : '';
+    }
+    function pageRecord(value) {
+      let name = str(value).replace(/^hiker:\/\/page\//,'');
+      const q = name.indexOf('?');
+      if (q>=0) {
+        const m = /(?:^|&)rule=([^&]+)/.exec(name.slice(q+1));
+        if (m && decodeURIComponent(m[1])!==source.title) error('暂不支持跨小程序依赖');
+        name=name.slice(0,q);
+      }
+      name=decodeURIComponent(name);
+      const page=pages.find(p=>str(p.path)===name || str(p.name)===name);
+      if (!page || typeof page.rule!=='string') error('未找到内置子页面 '+name);
+      return page;
+    }
+    function scope(raw,mode,page,word,extra,depth) {
+      if (depth>MAX_DEPTH) error('子页面调用过深');
+      const current=address(splitLink(raw).url).url;
+      let rows=null, response, fetched=false;
+      const env={
+        MY_RULE:source,MY_URL:current,MY_PAGE:Number(page)||1,MY_TYPE:mode,MY_PARAMS:obj(extra),
+        MY_CATE:str(obj(extra).category),KEY:str(word),input:current,
+        MOBILE_UA:'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+        PC_UA:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+        log:g.log||(()=>{}),print:g.log||(()=>{}),
+        pdfh:(html,selector)=>g.pdfh(str(html),selectorFix(selector)),
+        pdfa:(html,selector)=>g.pdfa(str(html),selectorFix(selector)),
+        pd:(html,selector,ref)=>absolute(g.pdfh(str(html),selectorFix(selector)),ref||current),
+        getMyVar:(k,d='')=>Object.prototype.hasOwnProperty.call(vars,k)?vars[k]:d,
+        putMyVar:(k,v)=>{vars[str(k)]=str(v);},clearMyVar:k=>{delete vars[str(k)];},
+        getItem:(k,d='')=>{const v=g.local?g.local.get('hiker',str(k)):'';return v===''?d:v;},
+        setItem:(k,v)=>{if(g.local)g.local.set('hiker',str(k),str(v));},
+        clearItem:k=>{if(g.local)g.local.delete('hiker',str(k));},
+        getPageTitle:()=>str(obj(extra).title||source.title),
+        getParam:(k,d='')=>{
+          const q=current.indexOf('?');if(q<0)return d;
+          for(const p of current.slice(q+1).split('#')[0].split('&')){
+            const i=p.indexOf('=');
+            if(i>=0&&decodeURIComponent(p.slice(0,i))===k)return decodeURIComponent(p.slice(i+1).replace(/\+/g,' '));
+          }return d;
+        },
+        getResCode:()=>{if(!fetched){response=request(raw);fetched=true;}return response;},
+        setResult:value=>{
+          if(value&&Array.isArray(value.data))value=value.data;
+          if(!Array.isArray(value))error('setResult 需要影视列表');
+          rows=value.slice(0,MAX_ROWS);
+        },
+        setPageTitle:()=>{},setPagePicUrl:()=>{},showLoading:()=>{},hideLoading:()=>{},setLastChapterRule:()=>{},
+        encodeStr:g.encodeStr,decodeStr:g.decodeStr,
+        base64Encode:v=>g.btoa(unescape(encodeURIComponent(str(v)))),
+        base64Decode:v=>decodeURIComponent(escape(g.atob(str(v))))
+      };
+      env.setHomeResult=env.setSearchResult=env.setResult;
+      env.parseDomForHtml=env.pdfh;env.parseDomForArray=env.pdfa;env.parseDom=env.pd;
+      function request(value,opts={}) {
+        const v=splitLink(value).url;
+        if(/^hiker:\/\/empty(?:[?#]|$)/.test(v))return '';
+        if(v.startsWith('hiker://page/'))return JSON.stringify(pageRecord(v));
+        const p=address(absolute(v,current));
+        if(!http(p.url))error('仅支持 HTTP(S) 请求和内置子页面');
+        const defaults=source.ua==='pc'?{'User-Agent':env.PC_UA}:source.ua==='mobile'?{'User-Agent':env.MOBILE_UA}:{};
+        const options=Object.assign({},p,opts,{headers:Object.assign({},defaults,p.headers,headers(opts.headers))});
+        delete options.url;
+        const r=g.req(p.url,options);
+        if(opts.withStatusCode)return JSON.stringify({statusCode:r.code,headers:r.headers,body:r.content});
+        if(Number(r.code)>=400)error('HTTP '+r.code);
+        return str(r.content);
+      }
+      env.request=env.fetch=request;
+      function dollar(url,hdr) {
+        const target=str(url);
+        const action=(kind,fn,args)=>{
+          let v=target; const h=headers(hdr);
+          if(Object.keys(h).length)v+=';{'+Object.keys(h).map(k=>k+'@'+h[k].replace(/;/g,'；；')).join('&&')+'}';
+          return v+'@'+kind+'=.js:'+dollar.toString(fn,...args);
+        };
+        return {rule:(fn,...args)=>action('rule',fn,args),lazyRule:(fn,...args)=>action('lazyRule',fn,args)};
+      }
+      dollar.toString=(fn,...args)=>{
+        if(typeof fn!=='function')error('动态规则必须提供 JS 函数');
+        return '('+Function.prototype.toString.call(fn)+')('+args.map(a=>JSON.stringify(a)||'null').join(',')+')';
+      };
+      dollar.exports={};dollar.hiker=env;
+      dollar.require=(path,param)=>{
+        const p=pageRecord(path),key=str(p.path||p.name);
+        if(param===undefined&&Object.prototype.hasOwnProperty.call(moduleCache,key))return moduleCache[key];
+        const child=scope(current,mode,page,word,extra,depth+1);
+        child.env.$.importParam=param;
+        child.run(p.rule,'');
+        const exported=child.env.$.exports;
+        if(param===undefined)moduleCache[key]=exported;
+        return exported;
+      };
+      env.$=dollar;env.require=path=>dollar.require(path);
+      return {env,run(code,pre){
+        const result=execute(env,(pre?js(pre)+'\n':'')+js(code));
+        return {result,rows};
+      }};
+    }
+    function value(env,html,selector) {
+      if(!selector||selector==='*')return '';
+      if(/\.js:/.test(selector))error('此静态选择器含尚未支持的内联 JS');
+      return env.pdfh(html,selector);
+    }
+    function list(raw,code,mode,page,word,extra) {
+      if(!str(code).trim()||code==='*')return [];
+      const s=scope(raw,mode,page,word,extra,0), pre=mode==='home'||mode==='search'?source.preRule:'';
+      if(isJs(code)){
+        const result=s.run(code,pre);
+        if(result.rows!==null)return result.rows;
+        if(Array.isArray(result.result))return result.result.slice(0,MAX_ROWS);
+        if(result.result&&Array.isArray(result.result.data))return result.result.data.slice(0,MAX_ROWS);
+        error('JS 未返回影视列表');
+      }
+      const f=str(code).split(';');
+      if(f.length<3)error('不支持的静态列表选择器');
+      if(pre)s.run(pre,'');
+      return s.env.pdfa(s.env.getResCode(),f[0]).slice(0,MAX_ROWS).map(row=>{
+        const get=i=>value(s.env,row,f[i]);
+        return mode==='search'?{title:get(1),url:get(2),desc:get(3),pic_url:get(5)}:
+          {title:get(1),pic_url:get(2),desc:get(3),url:get(4)};
+      });
+    }
+    function resolveRow(raw,ref) {
+      if(!raw||typeof raw!=='object')return null;
+      const title=plain(raw.title||raw.vod_name), target=str(raw.url||raw.vod_id);
+      if(!title||!target||/^(toast:|javascript:|rule:|pics:|file:|intent:)/i.test(target))return null;
+      const m=splitLink(target), fixed=absolute(m.url,ref);
+      if(!fixed)return null;
+      const url=fixed+(m.force?'#isVideo=true#':'')+(m.kind?'@'+m.kind+'='+m.code:'');
+      return {title,url,m,fixed,extra:obj(raw.extra)};
+    }
+    function records(rows,ref,mode) {
+      const out=[],seen=new Set();
+      for(const raw of rows){
+        const v=resolveRow(raw,ref);
+        if(!v||v.fixed.startsWith('hiker://')&&!v.m.kind&&!v.fixed.startsWith('hiker://page/'))continue;
+        const pic=absolute(str(raw.pic_url||raw.vod_pic).split('@headers=')[0],ref);
+        const desc=plain(raw.desc||raw.vod_remarks);
+        const id=pack({url:v.url,title:v.title,pic: http(pic)?pic:'',desc,mode,extra:v.extra});
+        if(seen.has(id))continue;seen.add(id);
+        out.push({vod_id:id,vod_name:v.title,vod_pic:http(pic)?pic:'',vod_remarks:desc});
+      }
+      return out;
+    }
+    function episodes(rows,ref) {
+      const out=[],seen=new Set();
+      for(const raw of rows){
+        const v=resolveRow(raw,ref);
+        if(!v||v.m.kind==='rule'||!v.m.kind&&!v.m.force&&!media(address(v.fixed).url))continue;
+        const id=pack({url:v.url,title:v.title,extra:v.extra});
+        if(seen.has(id))continue;seen.add(id);
+        out.push(safeTitle(v.title)+'$'+id);
+      }
+      return out;
+    }
+    function listing(mode,page,category,word) {
+      const raw=mode==='search'?str(source.search_url):root;
+      const pg=Number(page)||1;
+      if(!raw)return {list:[],page:pg,pagecount:pg};
+      const ref=template(raw,pg,category,word);
+      const entries=records(list(ref,mode==='search'?source.searchFind:source.find_rule,mode,pg,word,{category}),ref,mode);
+      return {list:entries,page:pg,pagecount:pg+(/fypage/.test(raw)&&entries.length?1:0)};
+    }
+    return {
+      home(){const classes=pairs(source);if(!classes.length)classes.push({type_id:'home',type_name:'推荐'});
+        return Object.assign({class:classes},listing('home',1,classes[0].type_id==='home'?'':classes[0].type_id,''));},
+      homeVod(){const classes=pairs(source);return listing('home',1,classes.length?classes[0].type_id:'','');},
+      category(id,page){return listing('home',page,id==='home'?'':id,'');},
+      search(word,quick,page){return listing('search',page,'',word);},
+      detail(id){
+        const item=unpack(id), m=splitLink(item.url);
+        let eps;
+        if(m.kind==='lazyRule'||m.force||media(address(m.url).url)){
+          eps=['正片$'+pack({url:item.url,title:item.title,extra:obj(item.extra)})];
+        }else{
+          let code=m.kind==='rule'?m.code:item.mode==='search'&&source.sdetail_find_rule&&source.sdetail_find_rule!=='*'?source.sdetail_find_rule:source.detail_find_rule;
+          if(!m.kind&&m.url.startsWith('hiker://page/'))code=pageRecord(m.url).rule;
+          if(!code||code==='*')error('缺少可执行的详情规则');
+          eps=episodes(list(m.url,code,'detail',1,'',Object.assign({title:item.title},obj(item.extra))),m.url);
+        }
+        if(!eps.length)error('未发现可识别选集；复杂页面或嗅探规则暂不支持');
+        return {list:[{vod_id:id,vod_name:item.title,vod_pic:item.pic||'',vod_remarks:item.desc||'',vod_play_from:'海阔',vod_play_url:eps.join('#')}]};
+      },
+      play(flag,id){
+        const item=unpack(id),m=splitLink(item.url);
+        if(m.kind==='rule')error('二级页面不是播放链接');
+        let result=m.url;
+        if(m.kind==='lazyRule'){
+          const s=scope(m.url,'play',1,'',item.extra,0);
+          result=isJs(m.code)?s.run(m.code,'').result:value(s.env,s.env.getResCode(),m.code.replace(/＆＆＆＆/g,'&&'));
+        }
+        if(typeof result==='string'&&result.trim().startsWith('{')){
+          try{result=JSON.parse(result);}catch(_){error('动态播放结果 JSON 无效');}
+        }
+        const v=splitLink(typeof result==='string'?result:obj(result).url);
+        if(v.kind||obj(result).parse===1||obj(result).jx===1)error('嵌套解析、嗅探和外部解析器暂不支持');
+        const p=address(absolute(v.url,m.url));
+        if(!http(p.url)||(!m.force&&!v.force&&!media(p.url)&&m.kind!=='lazyRule'))error('未得到 HTTP(S) 媒体地址');
+        return {parse:0,jx:0,url:p.url,header:Object.assign({},p.headers,headers(obj(result).header||obj(result).headers))};
+      }
+    };
+  }
+  g.__movieCreateHikerSpider=create;
+})(globalThis);

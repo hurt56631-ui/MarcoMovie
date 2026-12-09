@@ -159,7 +159,7 @@ final class SubscriptionManager {
      */
     static List<ImportSpec> parseImportSpecsStrict(String rawInput) throws IOException {
         if (rawInput == null) throw new IOException("请输入有效的 HTTP 或 HTTPS 配置地址");
-        String trimmedAll = rawInput.trim();
+        String trimmedAll = HikerRules.unwrapSubscription(rawInput.trim());
         if (trimmedAll.isEmpty() || trimmedAll.length() > MAX_TRANSFER_LENGTH) {
             throw new IOException("配置地址为空或超出长度限制");
         }
