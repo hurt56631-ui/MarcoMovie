@@ -34,6 +34,25 @@
     }
     return out;
   }
+  function requestHeaders(value) {
+    const out=Object.create(null);
+    for(const k of Object.keys(obj(value))) {
+      const v=str(value[k]);
+      if(/^[A-Za-z0-9!#$%&'*+.^_~|-]+$/.test(k) &&
+          !/^(host|connection|content-length|transfer-encoding|proxy-authorization|proxy-connection|upgrade|te|trailer)$/i.test(k) &&
+          v.length<=16384&&!/[\r\n]/.test(v))out[k]=v;
+    }
+    return out;
+  }
+  function responseHeaders(response) {
+    const out=Object.create(null), source=obj(response.headerValues||response.headers);
+    for(const k of Object.keys(source)) {
+      const values=Array.isArray(source[k])?source[k].map(str):[str(source[k])];
+      const lower=k.toLowerCase(), canonical=lower.replace(/(^|-)[a-z]/g,m=>m.toUpperCase());
+      out[k]=out[lower]=out[canonical]=values;
+    }
+    return out;
+  }
   function splitLink(value) {
     let raw = str(value).trim();
     const m = /@(lazyRule|rule)=/.exec(raw);
@@ -90,7 +109,38 @@
     const source = JSON.parse(JSON.stringify(rule)), root = str(source.url);
     const rootUrl = http(root) ? address(root).url : '';
     const homeOf = url => (str(url).match(/^https?:\/\/[^/?#]+/i) || [''])[0];
-    const vars = Object.create(null), moduleCache = Object.create(null);
+    const vars=Object.create(null), typedVars=Object.create(null);
+    // Bound persistent and in-memory state to one imported source.
+    const MAX_VALUE=64*1024;
+    function checkedKey(key) {
+      const k=str(key);
+      if(!k||k.length>256||/[\r\n]/.test(k))error('存储键无效');
+      return k;
+    }
+    function checkedValue(value) {
+      const v=str(value);
+      if(v.length>MAX_VALUE)error('单项存储内容过大');
+      return v;
+    }
+    function getMem(store,key,fallback) {
+      const k=checkedKey(key);
+      return Object.prototype.hasOwnProperty.call(store,k)?store[k]:fallback;
+    }
+    function putMem(store,key,value) {
+      const k=checkedKey(key);
+      if(!Object.prototype.hasOwnProperty.call(store,k)&&Object.keys(store).length>=128)
+        error('规则内存变量数量超过限制');
+      store[k]=checkedValue(value);
+    }
+    function readTyped(raw,fallback) {
+      if(!raw)return fallback;
+      try{return JSON.parse(raw);}catch(_){return fallback;}
+    }
+    function writeTyped(value) {
+      const encoded=JSON.stringify(value);
+      if(encoded===undefined)error('无法保存此 JSON 值');
+      return checkedValue(encoded);
+    }
     let pages = source.pages;
     if (typeof pages === 'string') { try {pages=JSON.parse(pages);} catch (_) {pages=[];} }
     if (!Array.isArray(pages)) pages=[];
@@ -116,7 +166,7 @@
       if (!page || typeof page.rule!=='string') error('未找到内置子页面 '+name);
       return page;
     }
-    function scope(raw,mode,page,word,extra,depth) {
+    function scope(raw,mode,page,word,extra,depth,moduleCache=new Map()) {
       if (depth>MAX_DEPTH) error('子页面调用过深');
       const original=splitLink(raw).url;
       const parsedCurrent=address(original).url;
@@ -141,11 +191,12 @@
         pdfh:(html,selector)=>g.pdfh(str(html),selectorFix(selector)),
         pdfa:(html,selector)=>g.pdfa(str(html),selectorFix(selector)),
         pd:(html,selector,ref)=>absolute(g.pdfh(str(html),selectorFix(selector)),ref||env.MY_URL),
-        getMyVar:(k,d='')=>Object.prototype.hasOwnProperty.call(vars,k)?vars[k]:d,
-        putMyVar:(k,v)=>{vars[str(k)]=str(v);},clearMyVar:k=>{delete vars[str(k)];},
-        getItem:(k,d='')=>{const v=g.local?g.local.get('hiker',str(k)):'';return v===''?d:v;},
-        setItem:(k,v)=>{if(g.local)g.local.set('hiker',str(k),str(v));},
-        clearItem:k=>{if(g.local)g.local.delete('hiker',str(k));},
+        getMyVar:(k,d='')=>getMem(vars,k,d),
+        putMyVar:(k,v)=>putMem(vars,k,v),clearMyVar:k=>{delete vars[checkedKey(k)];},
+        listMyVarKeys:()=>Object.keys(vars),
+        getItem:(k,d='')=>{const v=g.local?g.local.get('hiker',checkedKey(k)):'';return v===''?d:v;},
+        setItem:(k,v)=>{if(g.local)g.local.set('hiker',checkedKey(k),checkedValue(v));},
+        clearItem:k=>{if(g.local)g.local.delete('hiker',checkedKey(k));},
         getPageTitle:()=>str(obj(extra).title||source.title),
         getParam:readParam,
         getResCode:()=>{
@@ -165,6 +216,17 @@
         base64Encode:v=>g.btoa(unescape(encodeURIComponent(str(v)))),
         base64Decode:v=>decodeURIComponent(escape(g.atob(str(v))))
       };
+      // Global-style variables are deliberately source-local, never shared with other plugins.
+      env.getVar=env.getMyVar;env.putVar=env.putMyVar;env.clearVar=env.clearMyVar;
+      const getTyped=(k,d)=>readTyped(getMem(typedVars,k,''),d);
+      const putTyped=(k,v)=>putMem(typedVars,k,writeTyped(v));
+      env.storage0={
+        getMyVar:getTyped,putMyVar:putTyped,clearMyVar:k=>{delete typedVars[checkedKey(k)];},
+        getVar:getTyped,putVar:putTyped,clearVar:k=>{delete typedVars[checkedKey(k)];},
+        getItem:(k,d)=>readTyped(g.local?g.local.get('hiker-json',checkedKey(k)):'',d),
+        setItem:(k,v)=>{if(g.local)g.local.set('hiker-json',checkedKey(k),writeTyped(v));},
+        clearItem:k=>{if(g.local)g.local.delete('hiker-json',checkedKey(k));}
+      };
       env.setHomeResult=env.setSearchResult=env.setResult;
       env.parseDomForHtml=env.pdfh;env.parseDomForArray=env.pdfa;env.parseDom=env.pd;
       function request(value,opts={}) {
@@ -174,14 +236,54 @@
         const p=address(absolute(v,env.MY_URL));
         if(!http(p.url))error('仅支持 HTTP(S) 请求和内置子页面');
         const defaults=source.ua==='pc'?{'User-Agent':env.PC_UA}:source.ua==='mobile'?{'User-Agent':env.MOBILE_UA}:{};
-        const options=Object.assign({},p,opts,{headers:Object.assign({},defaults,p.headers,headers(opts.headers))});
+        const supplied=requestHeaders(opts.headers);
+        const combined=Object.create(null);
+        for(const group of [defaults,p.headers,supplied])for(const k of Object.keys(group)){
+          const old=Object.keys(combined).find(x=>x.toLowerCase()===k.toLowerCase());
+          if(old)delete combined[old];
+          combined[k]=group[k];
+        }
+        const options=Object.assign({},p,opts,{headers:combined});
         delete options.url;
+        if(typeof options.redirect==='boolean')options.redirect=options.redirect?1:0;
+        const contentType=Object.keys(combined).find(k=>k.toLowerCase()==='content-type');
+        const charset=contentType&&/charset\s*=\s*([^;\s]+)/i.exec(combined[contentType]);
+        if(charset&&!opts.encoding)options.encoding=charset[1].replace(/"/g,'');
+        if(opts.withHeaders||opts.withStatusCode)options._mmHikerHeaders=true;
         const r=g.req(p.url,options);
-        if(opts.withStatusCode)return JSON.stringify({statusCode:r.code,headers:r.headers,body:r.content});
+        if(opts.withHeaders||opts.withStatusCode){
+          const result={body:str(r.content),headers:responseHeaders(r)};
+          if(opts.withStatusCode)result.statusCode=Number(r.code);
+          return JSON.stringify(result);
+        }
         if(Number(r.code)>=400)error('HTTP '+r.code);
         return str(r.content);
       }
       env.request=env.fetch=request;
+      function post(value,options={}) {
+        const opts=Object.assign({},options,{method:'POST'});
+        if(opts.body&&typeof opts.body==='object'&&!Array.isArray(opts.body)){
+          const h=requestHeaders(opts.headers);
+          if(!Object.keys(h).some(k=>k.toLowerCase()==='content-type')){
+            h['Content-Type']='application/x-www-form-urlencoded';
+            opts.postType='form';
+          }
+          opts.headers=h;
+        }
+        return request(value,opts);
+      }
+      function pc(options={}) {
+        const h=requestHeaders(options.headers);
+        if(!Object.keys(h).some(k=>k.toLowerCase()==='user-agent'))h['User-Agent']=env.PC_UA;
+        return Object.assign({},options,{headers:h});
+      }
+      env.post=post;env.fetchPC=(url,opts)=>request(url,pc(opts));
+      env.postPC=(url,opts)=>post(url,pc(opts));
+      env.batchFetch=env.bf=items=>{
+        if(!Array.isArray(items)||items.length>16)error('单次批量请求最多 16 项');
+        // Sequential under the existing operation deadline, avoiding extra TV worker threads.
+        return items.map(x=>request(obj(x).url,obj(obj(x).options)));
+      };
       function dollar(url,hdr) {
         const target=str(url);
         const action=(kind,fn,args)=>{
@@ -203,13 +305,19 @@
       dollar.exports={};dollar.hiker=env;
       dollar.require=(path,param)=>{
         const p=pageRecord(path),key=str(p.path||p.name);
-        if(param===undefined&&Object.prototype.hasOwnProperty.call(moduleCache,key))return moduleCache[key];
-        const child=scope(current,mode,page,word,extra,depth+1);
-        child.env.$.importParam=param;
-        child.run(p.rule,'');
-        const exported=child.env.$.exports;
-        if(param===undefined||param===true)moduleCache[key]=exported;
-        return exported;
+        // Cache only within this operation: exported functions may close over MY_URL/MY_PAGE.
+        if(moduleCache.has(key)&&moduleCache.get(key).loading)error('循环子页面依赖 '+key);
+        if(param!==true&&moduleCache.has(key))return moduleCache.get(key).value;
+        if(moduleCache.size>=64&&!moduleCache.has(key))error('子页面依赖过多');
+        moduleCache.set(key,{loading:true});
+        try{
+          const child=scope(env.MY_URL,mode,page,word,extra,depth+1,moduleCache);
+          child.env.$.importParam=param;
+          child.run(p.rule,'');
+          const exported=child.env.$.exports;
+          moduleCache.set(key,{loading:false,value:exported});
+          return exported;
+        }catch(e){moduleCache.delete(key);throw e;}
       };
       env.$=dollar;env.require=path=>dollar.require(path);
       return {env,run(code,pre){
@@ -226,13 +334,14 @@
       try{return execute(env,selector.slice(at+4));}finally{env.input=previous;}
     }
     function list(raw,code,mode,page,word,extra) {
-      if(!str(code).trim()||code==='*')return [];
+      if(!str(code).trim()||code==='*')return {rows:[],ref:raw};
       const s=scope(raw,mode,page,word,extra,0), pre=mode==='home'||mode==='search'?source.preRule:'';
       if(isJs(code)){
         const result=s.run(code,pre);
-        if(result.rows!==null)return result.rows;
-        if(Array.isArray(result.result))return result.result.slice(0,MAX_ROWS);
-        if(result.result&&Array.isArray(result.result.data))return result.result.data.slice(0,MAX_ROWS);
+        const wrap=rows=>({rows,ref:s.env.MY_URL});
+        if(result.rows!==null)return wrap(result.rows);
+        if(Array.isArray(result.result))return wrap(result.result.slice(0,MAX_ROWS));
+        if(result.result&&Array.isArray(result.result.data))return wrap(result.result.data.slice(0,MAX_ROWS));
         error('JS 未返回影视列表');
       }
       const stages=str(code).split('==>');
@@ -248,7 +357,7 @@
             {title:get(1),pic_url:get(2),desc:get(3),url:f[4]==='*'?raw:get(4),line};
         });
       }
-      if(stages.length===1)return scan(stages[0],0,'');
+      if(stages.length===1)return {rows:scan(stages[0],0,''),ref:s.env.MY_URL};
       // Resolve line tabs from the same document; never prefetch other detail pages.
       const groups=scan(stages[0],0,'');
       const out=[];
@@ -256,7 +365,7 @@
         if(groups[i].url!==raw)continue;
         out.push(...scan(stages[1],i,plain(groups[i].title)||'线路 '+(i+1)).slice(0,MAX_ROWS-out.length));
       }
-      return out;
+      return {rows:out,ref:s.env.MY_URL};
     }
     function resolveRow(raw,ref) {
       if(!raw||typeof raw!=='object')return null;
@@ -304,7 +413,8 @@
       const pg=Number(page)||1;
       if(!raw)return {list:[],page:pg,pagecount:pg};
       const ref=template(raw,pg,category,word);
-      const entries=records(list(ref,mode==='search'?source.searchFind:source.find_rule,mode,pg,word,{category}),ref,mode);
+      const result=list(ref,mode==='search'?source.searchFind:source.find_rule,mode,pg,word,{category});
+      const entries=records(result.rows,result.ref,mode);
       return {list:entries,page:pg,pagecount:pg+(/fypage/.test(raw)&&entries.length?1:0)};
     }
     return {
@@ -322,7 +432,8 @@
           let code=m.kind==='rule'?m.code:item.mode==='search'&&source.sdetail_find_rule&&source.sdetail_find_rule!=='*'?source.sdetail_find_rule:source.detail_find_rule;
           if(!m.kind&&m.url.startsWith('hiker://page/'))code=pageRecord(m.url).rule;
           if(!code||code==='*')error('缺少可执行的详情规则');
-          lines=episodes(list(m.url,code,'detail',1,'',Object.assign({title:item.title},obj(item.extra))),m.url);
+          const result=list(m.url,code,'detail',1,'',Object.assign({title:item.title},obj(item.extra)));
+          lines=episodes(result.rows,result.ref);
         }
         if(!lines.size)error('未发现可识别选集；复杂页面或嗅探规则暂不支持');
         return {list:[{vod_id:id,vod_name:item.title,vod_pic:item.pic||'',vod_remarks:item.desc||'',vod_play_from:[...lines.keys()].join('$$$'),vod_play_url:[...lines.values()].map(eps=>eps.join('#')).join('$$$')}]};

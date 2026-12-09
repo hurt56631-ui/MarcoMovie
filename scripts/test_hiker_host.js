@@ -2,15 +2,16 @@
 const fs=require('node:fs');
 const path=require('node:path');
 function mockHost(){
-  const calls=[];
+  const calls=[],stored=new Map();
   return {calls,
     joinUrl:(base,part)=>/^https?:\/\//.test(part)?part:(base.match(/^https?:\/\/[^/]+/)||['https://example.invalid'])[0]+(part.startsWith('/')?part:'/'+part),
-    req:(url,opts)=>{calls.push({url,opts});return {code:200,content:'<li>fixture</li>',headers:{}};},
+    req:(url,opts)=>{calls.push({url,opts});return {code:url.endsWith('/missing')?404:200,content:'<li>fixture</li>',
+      headers:{'set-cookie':'a=1, b=2'},headerValues:{'Set-Cookie':['a=1; Expires=Wed, 01 Jan 2031 00:00:00 GMT','b=2']}};},
     pdfa:(_,sel)=>sel==='body&&.tabs&&li'?['tab1','tab2']:
       sel==='body&&.playlist:eq(0)&&li'?['line1']:sel==='body&&.playlist:eq(1)&&li'?['line2']:['<li>fixture</li>'],
     pdfh:(html,sel)=>sel==='a&&Text'?({tab1:'1080P',tab2:'4K',line1:'Episode 1',line2:'Episode 1'}[html]||'Synthetic video'):
       sel==='a&&href'?({line1:'/hd.mp4',line2:'/4k.mp4'}[html]||'/movie.mp4'):sel==='img&&src'?'/p.jpg':'',
-    log:()=>{},local:{get:()=>'',set:()=>{},delete:()=>{}}
+    log:()=>{},local:{get:(s,k)=>stored.get(s+'\n'+k)||'',set:(s,k,v)=>stored.set(s+'\n'+k,v),delete:(s,k)=>stored.delete(s+'\n'+k)}
   };
 }
 const mock=mockHost();
@@ -81,6 +82,39 @@ const checks=(function(make,mock){
   const htmlLazy=make({title:'HTML',url:'https://example.invalid/',find_rule:'js:setResult([{title:"Movie",url:$("https://example.invalid/").lazyRule(()=>"https://example.invalid/watch.html")}])'});
   const htmlId=htmlLazy.detail(htmlLazy.home().list[0].vod_id).list[0].vod_play_url.split('$')[1];
   check(rejected(()=>htmlLazy.play('海阔',htmlId)),'webpage does not silently become direct media');
+  const httpRule=make({title:'HTTP',url:'https://example.invalid/list',find_rule:
+    'js:const a=JSON.parse(fetch(MY_HOME+"/missing",{withStatusCode:true,redirect:false,headers:{"X-Example":"demo"}}));const b=JSON.parse(fetchPC(MY_HOME+"/headers",{withHeaders:true}));post(MY_HOME+"/form",{body:{x:"a b"}});postPC(MY_HOME+"/json",{headers:{"Content-Type":"application/json; charset=GBK"},body:{x:1}});setResult([{title:a.statusCode+" "+b.headers["Set-Cookie"].length+" "+b.headers["set-cookie"][0],url:MY_HOME+"/file.mp4"}]);'});
+  const httpResult=httpRule.home().list[0];
+  check(httpResult.vod_name.includes('404 2 a=1; Expires=Wed,'),'response status and unflattened Set-Cookie values');
+  check(mock.calls.some(c=>c.url.endsWith('/missing')&&c.opts.redirect===0&&c.opts.headers['X-Example']==='demo'),'custom request header and redirect=false');
+  check(mock.calls.some(c=>c.url.endsWith('/headers')&&/Windows/.test(c.opts.headers['User-Agent'])&&c.opts._mmHikerHeaders),'desktop request and header mode');
+  check(mock.calls.some(c=>c.url.endsWith('/form')&&c.opts.method==='POST'&&c.opts.postType==='form'),'post helper uses form encoding');
+  check(mock.calls.some(c=>c.url.endsWith('/json')&&c.opts.encoding==='GBK'&&!c.opts.postType),'postPC honors JSON and charset');
+  const store=make({title:'State',url:'https://example.invalid/list',find_rule:
+    'js:storage0.putMyVar("obj",{n:3});storage0.setItem("pref",{q:7});putVar("session","ok");setResult([]);',
+    search_url:'https://example.invalid/?q=**',searchFind:
+    'js:const a=storage0.getMyVar("obj"),b=storage0.getItem("pref");setResult([{title:a.n+" "+b.q+" "+getVar("session"),url:MY_HOME+"/file.mp4"}]);'});
+  store.home();
+  check(store.search('x',false,1).list[0].vod_name==='3 7 ok','typed storage across operations');
+  const other=make({title:'Other',url:'https://example.invalid/list',find_rule:
+    'js:setResult([{title:String(storage0.getMyVar("obj","isolated")),url:MY_HOME+"/file.mp4"}]);'});
+  check(other.home().list[0].vod_name==='isolated','memory storage isolated per rule');
+  const mod=make({title:'Module',url:'https://example.invalid/list/fypage',pages:[
+    {path:'helper',rule:'js:$.exports={page:()=>MY_PAGE,url:()=>MY_URL};'}],
+    find_rule:'js:const a=$.require("helper"),b=$.require("helper");setResult([{title:a.page()+" "+String(a===b),url:a.url()+"/file.mp4"}]);'});
+  check(mod.category('a',1).list[0].vod_name==='1 true'&&mod.category('a',2).list[0].vod_name==='2 true','module cache refreshed per operation');
+  const cyclic=make({title:'Cycle',url:'https://example.invalid/list',pages:[{path:'loop',rule:'js:$.require("loop")'}],
+    find_rule:'js:$.require("loop");setResult([]);'});
+  check(rejected(()=>cyclic.home()),'detect circular internal modules');
+  const relative=make({title:'Relative',url:'hiker://empty',find_rule:'js:MY_URL="https://example.invalid/new";setResult([{title:"Relative",pic_url:"/cover.jpg",url:"/file.mp4"}]);'});
+  const rv=relative.home().list[0];
+  check(rv.vod_pic==='https://example.invalid/cover.jpg','relative poster uses updated MY_URL');
+  check(relative.play('海阔',relative.detail(rv.vod_id).list[0].vod_play_url.split('$')[1]).url==='https://example.invalid/file.mp4','relative playback uses updated MY_URL');
+  const batches=make({title:'Batch',url:'https://example.invalid/list',find_rule:
+    'js:const r=batchFetch([{url:MY_HOME+"/1"},{url:MY_HOME+"/2"}]);setResult([{title:String(r.length),url:MY_HOME+"/file.mp4"}]);'});
+  check(batches.home().list[0].vod_name==='2','bounded batch requests preserve order');
+  const excessive=make({title:'Excessive',url:'https://example.invalid/list',find_rule:'js:batchFetch(Array(17).fill({url:MY_HOME}));setResult([])'});
+  check(rejected(()=>excessive.home()),'batch request limit');
   return n;
 })(make,mock);
 console.log('PASS '+checks+' Hiker adapter checks');

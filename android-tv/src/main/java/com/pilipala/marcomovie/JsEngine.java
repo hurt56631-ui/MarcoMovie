@@ -1273,11 +1273,18 @@ public final class JsEngine implements SourceEngine {
                     continue;
                 }
                 JSONObject headers = new JSONObject();
-                for (Map.Entry<String, List<String>> h : connection.getHeaderFields().entrySet())
-                    if (h.getKey() != null)
-                        headers.put(
-                                h.getKey().toLowerCase(Locale.ROOT),
-                                android.text.TextUtils.join(", ", h.getValue()));
+                JSONObject hikerHeaderValues =
+                        HikerRules.isApi(site.api) && opts.optBoolean("_mmHikerHeaders", false)
+                                ? new JSONObject()
+                                : null;
+                for (Map.Entry<String, List<String>> h : connection.getHeaderFields().entrySet()) {
+                    if (h.getKey() == null) continue;
+                    headers.put(
+                            h.getKey().toLowerCase(Locale.ROOT),
+                            android.text.TextUtils.join(", ", h.getValue()));
+                    if (hikerHeaderValues != null)
+                        hikerHeaderValues.put(h.getKey(), new JSONArray(h.getValue()));
+                }
                 byte[] bytes;
                 InputStream stream =
                         code >= 400 ? connection.getErrorStream() : connection.getInputStream();
@@ -1296,6 +1303,7 @@ public final class JsEngine implements SourceEngine {
                 JSONObject response = new JSONObject();
                 response.put("code", code);
                 response.put("headers", headers);
+                if (hikerHeaderValues != null) response.put("headerValues", hikerHeaderValues);
                 response.put("url", next.toString());
                 if (opts.optInt("buffer", 0) == 2)
                     response.put("content", Base64.encodeToString(bytes, Base64.NO_WRAP));
