@@ -1061,6 +1061,7 @@ public final class CspEngine implements SourceEngine {
                 && s.type == 3
                 && s.api != null
                 && s.api.startsWith("csp_")
+                && !HikerRules.isApi(s.api)
                 && s.api.substring(4).matches("[A-Za-z0-9_$.]+");
     }
 

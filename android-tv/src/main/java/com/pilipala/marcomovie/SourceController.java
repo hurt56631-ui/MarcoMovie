@@ -101,6 +101,9 @@ final class SourceController {
                 && (CspEngine.eligible(s) || JsEngine.eligible(s) || DrpyEngine.eligible(s))) {
             return "该线路依赖扩展插件支持，请先在设置中开启“启用来源扩展”。";
         }
+        if (HikerRules.isApi(s.api) && !HikerRules.isSite(s)) {
+            return "海阔规则缺少有效内容或超过大小限制，请重新导入规则。";
+        }
         if (CspEngine.eligible(s) && s.primaryJar(cfg).isEmpty()) {
             return "该线路缺少独立 JAR 或配置级 spider，暂时无法加载。";
         }
@@ -1515,7 +1518,7 @@ final class SourceController {
         String existingOrigin = a.prefs.getString(Prefs.ORIGIN, "");
         if (SubscriptionManager.isMergedOrigin(existingOrigin)) existingOrigin = "";
         AddressInput input =
-                new AddressInput(a, "https://…/config.json（支持每行一个，多源自动分组）", existingOrigin, true);
+                new AddressInput(a, "配置地址 / 海阔规则或分享口令（可扫码粘贴）", existingOrigin, true);
         LinearLayout container = a.vertical();
         container.addView(input, new LinearLayout.LayoutParams(-1, -2));
         final android.widget.CheckBox appendCheck = new android.widget.CheckBox(a);
@@ -1559,7 +1562,8 @@ final class SourceController {
                                                                     a.load(
                                                                             "正在读取规则…",
                                                                             () -> Cms.parseConfig(rawAddress, ""),
-                                                                            config -> mergeOrSaveConfig(a, config, "", append));
+                                                                            config -> mergeOrSaveConfig(
+                                                                                    a, config, HikerRules.inlineOrigin(config), append));
                                                                 }),
                                                         true);
                                                 return;
@@ -3059,6 +3063,7 @@ final class SourceController {
                             .put("name", ns.name)
                             .put("type", ns.type)
                             .put("api", ns.api)
+                            .put("group", ns.group)
                             .put("searchable", ns.searchable ? 1 : 0);
             if (ns.jar != null && !ns.jar.isEmpty()) sObj.put("jar", ns.jar);
             if (ns.ext != null) sObj.put("ext", ns.ext);

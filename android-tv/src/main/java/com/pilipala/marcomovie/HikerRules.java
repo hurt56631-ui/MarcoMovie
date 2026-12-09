@@ -28,7 +28,17 @@ final class HikerRules {
     static String unwrapSubscription(String input) throws IOException {
         if (input.startsWith("{") || input.startsWith("[")) return input;
         String payload = afterMarker(input, URL_MARKERS);
-        if (payload == null) return input;
+        if (payload == null) {
+            // Only the documented, fetch-only cloud share form is allowed.
+            // Never execute the import script, even when a source requests it.
+            int marker = input.indexOf("@import=js:");
+            if (marker < 0) return input;
+            if (!input.substring(marker + "@import=js:".length()).trim().matches("fetch\\(input\\)\\s*;?")) {
+                throw new IOException("不支持执行海阔云口令中的任意脚本");
+            }
+            String prefix = input.substring(0, marker);
+            payload = prefix.substring(prefix.lastIndexOf('\n') + 1).trim();
+        }
         if (!Cms.isHttp(payload) || payload.contains("@import=") || payload.contains("\n")
                 || payload.contains("\r")) {
             throw new IOException("海阔订阅仅支持直接 HTTP(S) JSON 地址");
@@ -47,16 +57,39 @@ final class HikerRules {
         return afterMarker(text, INLINE_MARKERS) != null || text.startsWith("base64://@");
     }
 
+    static boolean isApi(String api) {
+        return api != null && api.startsWith(API_PREFIX);
+    }
+
     static boolean isSite(Cms.Site site) {
-        return site != null && site.type == 3 && site.api != null
-                && site.api.startsWith(API_PREFIX) && site.ext instanceof JSONObject
-                && ((JSONObject) site.ext).optJSONObject(MARKER) != null
+        return site != null
+                && site.type == 3
+                && isApi(site.api)
+                && site.ext instanceof JSONObject
+                && isRule(((JSONObject) site.ext).optJSONObject(MARKER))
                 && !site.isExtTooLarge();
     }
 
     static JSONObject rule(Cms.Site site) {
         if (!isSite(site)) throw new IllegalArgumentException("Invalid Hiker source");
         return ((JSONObject) site.ext).optJSONObject(MARKER);
+    }
+
+    static String inlineOrigin(Cms.Config config) throws Exception {
+        if (config == null || config.sites.isEmpty()) return "";
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        for (Cms.Site site : config.sites) {
+            if (!isSite(site)) return "";
+            keys.add(site.key);
+        }
+        java.util.Collections.sort(keys);
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(keys.toString().getBytes(StandardCharsets.UTF_8));
+        StringBuilder origin = new StringBuilder("hiker://import/");
+        for (int i = 0; i < 12; i++) {
+            origin.append(String.format(Locale.ROOT, "%02x", digest[i] & 255));
+        }
+        return origin.toString();
     }
 
     private static boolean isRule(JSONObject rule) {
@@ -129,6 +162,9 @@ final class HikerRules {
                             || rule.optString("searchFind").trim().isEmpty() ? 0 : 1)
                     .put("ext", ext));
         }
-        return new JSONObject().put("sites", sites).toString();
+        String canonical = new JSONObject().put("sites", sites).toString();
+        if (Cms.utf8ByteLength(canonical) > Cms.MAX_JSON)
+            throw new IOException("海阔合集转换后超过配置大小限制");
+        return canonical;
     }
 }

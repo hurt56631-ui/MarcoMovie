@@ -24,6 +24,7 @@ public final class TvUxOptimizationChecks {
     }
 
     public static void main(String[] args) throws Exception {
+        testHikerImportCompatibility();
         testDialogAndQrSizing();
         testStoragePermissionFallbacks();
         testSettingsCategoryAndTopDockShrink();
@@ -65,6 +66,56 @@ public final class TvUxOptimizationChecks {
         testTv066FourFixes();
         testTv067RecentIssuesFixes();
         System.out.println("ALL PASS (" + checks + " TV UX optimization checks)");
+    }
+
+    private static void testHikerImportCompatibility() throws Exception {
+        org.json.JSONObject rule = new org.json.JSONObject()
+                .put("title", "Fixture")
+                .put("url", "https://example.invalid/list/fypage")
+                .put("find_rule", "js:setResult([])")
+                .put("search_url", "https://example.invalid/?q=**")
+                .put("searchFind", "js:setSearchResult([])");
+        Cms.Config single = Cms.parseConfig(rule.toString(), "");
+        Cms.Site site = single.sites.get(0);
+        check(single.sites.size() == 1 && HikerRules.isSite(site) && site.searchable,
+                "Hiker raw JSON rule is imported as a searchable source");
+        check(site.api.startsWith("csp_HikerRule_") && HikerRules.rule(site).optString("title").equals("Fixture"),
+                "Hiker rule survives canonical TVBox config conversion");
+        check(!CspEngine.eligible(site) && JsEngine.eligible(site),
+                "Hiker rule uses isolated JS engine instead of JAR class loading");
+        String share = "海阔视界小程序￥home_rule_v2￥base64://@Fixture@"
+                + java.util.Base64.getEncoder().encodeToString(rule.toString().getBytes(StandardCharsets.UTF_8));
+        Cms.Config decoded = Cms.parseConfig(share, "");
+        check(decoded.sites.size() == 1 && decoded.sites.get(0).key.equals(site.key),
+                "Hiker share code and JSON use stable source identity");
+        check(HikerRules.inlineOrigin(single).equals(HikerRules.inlineOrigin(decoded)),
+                "Hiker inline config keeps stable local subscription identity");
+        Cms.Config array = Cms.parseConfig(new org.json.JSONArray().put(rule)
+                .put(new org.json.JSONObject(rule.toString()).put("title", "Second")).toString(), "");
+        check(array.sites.size() == 2 && !HikerRules.inlineOrigin(array).equals(HikerRules.inlineOrigin(single)),
+                "Hiker multiple rules have separate subscription identity");
+        Cms.Config persisted = Cms.parseConfig(array.raw, "https://example.invalid/rules.json");
+        check(persisted.sites.size() == 2 && HikerRules.isSite(persisted.sites.get(1)),
+                "Canonical Hiker config survives persistence and reload");
+        check(SubscriptionManager.parseImportSpecsStrict(
+                "海阔视界￥home_rule_url￥https://example.invalid/rules.json").get(0).url
+                .equals("https://example.invalid/rules.json"), "Hiker subscription URL import");
+        check(SubscriptionManager.parseImportSpecsStrict(
+                "https://example.invalid/rules.json@import=js:fetch(input)").get(0).url
+                .equals("https://example.invalid/rules.json"), "Fetch-only cloud share without JS execution");
+        boolean rejected = false;
+        try {
+            SubscriptionManager.parseImportSpecsStrict(
+                    "https://example.invalid/rules.json@import=js:writeFile('x',input)");
+        } catch (java.io.IOException expected) {
+            rejected = true;
+        }
+        check(rejected, "Reject arbitrary Hiker import scripts");
+        Cms.Config ordinary = Cms.parseConfig(
+                "{\"sites\":[{\"key\":\"cms\",\"name\":\"CMS\",\"type\":1,\"api\":\"https://example.invalid/api\"}]}",
+                "");
+        check(ordinary.sites.size() == 1 && ordinary.sites.get(0).supported()
+                && !HikerRules.isSite(ordinary.sites.get(0)), "Existing CMS import unaffected");
     }
 
     private static void testOrderedPosterRowGeometry() throws Exception {
