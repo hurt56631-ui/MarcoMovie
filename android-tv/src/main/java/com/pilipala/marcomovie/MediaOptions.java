@@ -105,6 +105,15 @@ final class MediaOptions {
             out.media.remove("danmakuList");
         }
         out.url = stripInlineHeaders(out.url, out.headers);
+        // For a structured quality list the initial stream needs the same per-variant
+        // headers as a manual quality switch. Keep those out of the shared top-level
+        // header object, otherwise credentials from the first stream can leak to a
+        // different variant during failover.
+        JSONObject initialQuality = qualities.optJSONObject(0);
+        if (initialQuality != null && out.url.equals(initialQuality.optString("url"))) {
+            JSONObject initialHeaders = initialQuality.optJSONObject("headers");
+            if (initialHeaders != null) headers(out.headers, initialHeaders);
+        }
         return out;
     }
 
@@ -276,7 +285,17 @@ final class MediaOptions {
                     if (!u.isEmpty()) {
                         if (firstUrl.isEmpty()) firstUrl = u;
                         try {
-                            qualities.put(new JSONObject().put("name", name).put("url", u));
+                            JSONObject candidate = new JSONObject().put("name", name).put("url", u);
+                            JSONObject candidateHeaders = item.optJSONObject("headers");
+                            if (candidateHeaders == null) candidateHeaders = item.optJSONObject("header");
+                            if (candidateHeaders != null) {
+                                Map<String, String> safeHeaders = new LinkedHashMap<>();
+                                headers(safeHeaders, candidateHeaders);
+                                if (!safeHeaders.isEmpty()) {
+                                    candidate.put("headers", new JSONObject(safeHeaders));
+                                }
+                            }
+                            qualities.put(candidate);
                         } catch (JSONException ignored) {
                         }
                     }

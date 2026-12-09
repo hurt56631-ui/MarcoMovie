@@ -6,7 +6,7 @@
   const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
   const http = x => /^https?:\/\/[^/\s?#]+/i.test(str(x));
   const media = x => /\.(m3u8|mp4|mkv|webm|mov|mpd|ts|m4v|flv|mp3|m4a|aac|flac)(?:[?#]|$)/i.test(x);
-  const plain = x => str(x).replace(/<[^>]*>/g, '').trim();
+  const plain = x => str(x).replace(/<[^>]*>/g, '').replace(/[“”‘’]{2}/g, '').trim();
   const safeTitle = x => plain(x).replace(/#/g,'＃').replace(/\$/g,'＄');
   const error = message => { throw new Error('海阔规则：' + message); };
   const MAX_ROWS = 300, MAX_ID = 24000, MAX_DEPTH = 8, MAX_RESULT_CHARS = 2 * 1024 * 1024;
@@ -53,8 +53,15 @@
     }
     return out;
   }
+  function structured(value) {
+    if (value && typeof value==='object' && !Array.isArray(value)) return value;
+    if (typeof value!=='string' || !value.trim().startsWith('{')) return null;
+    try { return obj(JSON.parse(value)); } catch (_) { return null; }
+  }
   function splitLink(value) {
     let raw = str(value).trim();
+    const bundle=structured(raw);
+    if(bundle && Array.isArray(bundle.urls)) return {url:raw,kind:'',code:'',force:true};
     const m = /@(lazyRule|rule)=/.exec(raw);
     let url = m ? raw.slice(0,m.index) : raw;
     const force = /#is(?:Video|Music)(?:=true)?#/i.test(url);
@@ -152,6 +159,33 @@
       if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return '';
       const base = http(ref) ? address(ref).url : rootUrl;
       return base ? g.joinUrl(base,v) : '';
+    }
+    function playbackBundle(value,ref) {
+      const bundle=structured(value);
+      if(!bundle||!Array.isArray(bundle.urls))return null;
+      if(Number(bundle.parse)||Number(bundle.jx))error('外部解析器暂不支持');
+      const entries=[],seen=new Set();
+      const names=Array.isArray(bundle.names)?bundle.names:[];
+      const perHeaders=Array.isArray(bundle.headers)?bundle.headers:[];
+      for(let i=0;i<Math.min(bundle.urls.length,16);i++){
+        if(typeof bundle.urls[i]!=='string')continue;
+        const link=splitLink(bundle.urls[i]);
+        if(link.kind||link.url.startsWith('{'))continue;
+        const p=address(absolute(link.url,ref));
+        if(!http(p.url)||/\.(?:html?|php|aspx?)(?:[?#]|$)/i.test(p.url))continue;
+        const hdr=Object.assign({},headers(bundle.header),p.headers,headers(perHeaders[i]));
+        const key=p.url+'\n'+JSON.stringify(hdr);
+        if(seen.has(key))continue;seen.add(key);
+        entries.push({name:safeTitle(names[i])||'画质 '+(i+1),url:p.url,headers:hdr});
+      }
+      if(!entries.length)error('多画质列表没有有效媒体地址');
+      const result={parse:0,jx:0,url:entries};
+      // Auxiliary media is shared across the variants; local/browser schemes are not exposed.
+      const subtitle=absolute(str(bundle.subtitle),ref);
+      const danmu=absolute(str(bundle.danmu),ref);
+      if(http(subtitle))result.subtitles=[{name:'外挂字幕',url:subtitle}];
+      if(http(danmu))result.danmu=danmu;
+      return result;
     }
     function pageRecord(value) {
       let name = str(value).replace(/^hiker:\/\/page\//,'');
@@ -369,9 +403,19 @@
     }
     function resolveRow(raw,ref) {
       if(!raw||typeof raw!=='object')return null;
-      const title=plain(raw.title||raw.vod_name), target=str(raw.url||raw.vod_id);
-      if(!title||!target||/^(toast:|javascript:|rule:|pics:|file:|intent:)/i.test(target))return null;
-      const m=splitLink(target), fixed=absolute(m.url,ref);
+      const title=plain(raw.title||raw.vod_name);
+      const rawTarget=raw.url||raw.vod_id;
+      const target=typeof rawTarget==='object'?JSON.stringify(rawTarget):str(rawTarget);
+      if(!title||!target||/^(input|scroll_button|line|blank_block)$/i.test(str(raw.col_type))||
+          /^(toast:|javascript:|rule:|pics:|file:|intent:)/i.test(target))return null;
+      const m=splitLink(target);
+      if(m.url.startsWith('{')){
+        const bundle=structured(m.url);
+        if(!bundle||!Array.isArray(bundle.urls))return null;
+        const valid=playbackBundle(bundle,ref);
+        return {title,url:m.url,m,fixed:valid.url[0].url,base:ref,extra:obj(raw.extra)};
+      }
+      const fixed=absolute(m.url,ref);
       if(!fixed)return null;
       const url=fixed+(m.force?'#isVideo=true#':'')+(m.kind?'@'+m.kind+'='+m.code:'');
       return {title,url,m,fixed,extra:obj(raw.extra)};
@@ -381,9 +425,9 @@
       for(const raw of rows){
         const v=resolveRow(raw,ref);
         if(!v||v.fixed.startsWith('hiker://')&&!v.m.kind&&!v.fixed.startsWith('hiker://page/'))continue;
-        const pic=absolute(str(raw.pic_url||raw.vod_pic).split('@headers=')[0],ref);
+        const pic=absolute(str(raw.pic_url||raw.img||raw.vod_pic).split('@headers=')[0],ref);
         const desc=plain(raw.desc||raw.vod_remarks).slice(0,2000);
-        const id=pack({url:v.url,title:v.title,pic: http(pic)?pic:'',desc,mode,extra:v.extra});
+        const id=pack({url:v.url,title:v.title,pic: http(pic)?pic:'',desc,mode,base:v.base,extra:v.extra});
         if(seen.has(id))continue;seen.add(id);
         const row={vod_id:id,vod_name:v.title,vod_pic:http(pic)?pic:'',vod_remarks:desc};
         size+=JSON.stringify(row).length;
@@ -397,7 +441,7 @@
       for(const raw of rows){
         const v=resolveRow(raw,ref);
         if(!v||v.m.kind==='rule'||!v.m.kind&&!v.m.force&&!media(address(v.fixed).url))continue;
-        const id=pack({url:v.url,title:v.title,extra:v.extra});
+        const id=pack({url:v.url,title:v.title,base:v.base,extra:v.extra});
         const line=safeTitle(raw.line||v.extra.line||'海阔')||'海阔';
         const key=line+'\n'+id;
         if(seen.has(key))continue;seen.add(key);
@@ -427,7 +471,7 @@
         const item=unpack(id), m=splitLink(item.url);
         let lines;
         if(m.kind==='lazyRule'||m.force||media(address(m.url).url)){
-          lines=new Map([['海阔',['正片$'+pack({url:item.url,title:item.title,extra:obj(item.extra)})]]]);
+          lines=new Map([['海阔',['正片$'+pack({url:item.url,title:item.title,base:item.base,extra:obj(item.extra)})]]]);
         }else{
           let code=m.kind==='rule'?m.code:item.mode==='search'&&source.sdetail_find_rule&&source.sdetail_find_rule!=='*'?source.sdetail_find_rule:source.detail_find_rule;
           if(!m.kind&&m.url.startsWith('hiker://page/'))code=pageRecord(m.url).rule;
@@ -441,17 +485,20 @@
       play(flag,id){
         const item=unpack(id),m=splitLink(item.url);
         if(m.kind==='rule')error('二级页面不是播放链接');
-        let result=m.url;
+        let result=m.url,ref=item.base||m.url;
         if(m.kind==='lazyRule'){
           const s=scope(m.url,'play',1,'',item.extra,0);
           result=isJs(m.code)?s.run(m.code,'').result:value(s.env,s.env.getResCode(),m.code.replace(/＆＆＆＆/g,'&&'));
+          ref=s.env.MY_URL;
         }
         if(typeof result==='string'&&result.trim().startsWith('{')){
           try{result=JSON.parse(result);}catch(_){error('动态播放结果 JSON 无效');}
         }
+        const bundle=playbackBundle(result,ref);
+        if(bundle)return bundle;
         const v=splitLink(typeof result==='string'?result:obj(result).url);
         if(v.kind||obj(result).parse===1||obj(result).jx===1)error('嵌套解析、嗅探和外部解析器暂不支持');
-        const p=address(absolute(v.url,m.url));
+        const p=address(absolute(v.url,ref));
         if(!http(p.url)||(!m.force&&!v.force&&!media(p.url)&&m.kind!=='lazyRule'))error('未得到 HTTP(S) 媒体地址');
         if(/\.(?:html?|php|aspx?)(?:[?#]|$)/i.test(p.url)&&!m.force&&!v.force)
           error('解析结果是网页，暂不支持嗅探');

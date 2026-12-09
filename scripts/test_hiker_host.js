@@ -115,6 +115,24 @@ const checks=(function(make,mock){
   check(batches.home().list[0].vod_name==='2','bounded batch requests preserve order');
   const excessive=make({title:'Excessive',url:'https://example.invalid/list',find_rule:'js:batchFetch(Array(17).fill({url:MY_HOME}));setResult([])'});
   check(rejected(()=>excessive.home()),'batch request limit');
+  const multi=make({title:'Multi',url:'https://example.invalid/list',
+    find_rule:'js:setResult([{title:"““Movie””",img:"/cover.jpg",url:JSON.stringify({urls:["/original.mkv","/hd.mp4","file:///private","/watch.html"],names:["原画","高清","Bad","Page"],headers:[{Cookie:"a=1"},{Referer:"https://example.invalid/"}],subtitle:"/zh.srt",danmu:"/comments.json"})}]);'});
+  const mh=multi.home().list[0],md=multi.detail(mh.vod_id).list[0];
+  check(mh.vod_name==='Movie'&&mh.vod_pic==='https://example.invalid/cover.jpg','Hiker img alias and title markup');
+  const countBefore=mock.calls.length;
+  const mp=multi.play('海阔',md.vod_play_url.split('$')[1]);
+  check(mp.url.length===2&&mp.url[0].name==='原画'&&mp.url[1].name==='高清','structured media retains named qualities and rejects invalid protocols/pages');
+  check(mp.url[0].url==='https://example.invalid/original.mkv'&&mp.url[1].url==='https://example.invalid/hd.mp4','relative variant URLs');
+  check(mp.url[0].headers.Cookie==='a=1'&&!mp.url[1].headers.Cookie&&!mp.header&&mp.url[1].headers.Referer,'variant headers are separate');
+  check(mp.subtitles[0].url==='https://example.invalid/zh.srt'&&mp.danmu==='https://example.invalid/comments.json','subtitle and danmaku mapping');
+  check(mock.calls.length===countBefore,'no media prefetch during quality mapping');
+  const mlazy=make({title:'LazyMulti',url:'https://example.invalid/list',find_rule:
+    'js:setResult([{title:"Movie",url:$("https://example.invalid/play").lazyRule(()=>({urls:["https://example.invalid/4k.mp4","https://example.invalid/1080.mp4"],names:["4K","1080P"]}))}]);'});
+  const mlid=mlazy.detail(mlazy.home().list[0].vod_id).list[0].vod_play_url.split('$')[1];
+  check(mlazy.play('海阔',mlid).url[1].name==='1080P','lazy callback returns structured qualities');
+  const menu=make({title:'Menu',url:'https://example.invalid/list',find_rule:
+    'js:setResult([{title:"Search",col_type:"input",url:MY_HOME+"/search"},{title:"Movie",img:"/cover.jpg",url:MY_HOME+"/file.mp4"}]);'});
+  check(menu.home().list.length===1,'ignore non-film input controls');
   return n;
 })(make,mock);
 console.log('PASS '+checks+' Hiker adapter checks');

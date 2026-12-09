@@ -25,6 +25,7 @@ public final class TvUxOptimizationChecks {
 
     public static void main(String[] args) throws Exception {
         testHikerImportCompatibility();
+        testHikerQualityMetadata();
         testDialogAndQrSizing();
         testStoragePermissionFallbacks();
         testSettingsCategoryAndTopDockShrink();
@@ -66,6 +67,34 @@ public final class TvUxOptimizationChecks {
         testTv066FourFixes();
         testTv067RecentIssuesFixes();
         System.out.println("ALL PASS (" + checks + " TV UX optimization checks)");
+    }
+
+    private static void testHikerQualityMetadata() throws Exception {
+        Cms.Site site = new Cms.Site();
+        site.api = "csp_HikerRule_fixture.js";
+        Cms.Episode original = new Cms.Episode();
+        original.name = "Episode";
+        original.url = "hk:fixture";
+        org.json.JSONArray urls = new org.json.JSONArray()
+                .put(new org.json.JSONObject().put("name", "原画")
+                        .put("url", "https://example.invalid/original.mkv")
+                        .put("headers", new org.json.JSONObject().put("Cookie", "first=1")))
+                .put(new org.json.JSONObject().put("name", "高清")
+                        .put("url", "https://second.example.invalid/hd.mp4")
+                        .put("headers", new org.json.JSONObject().put("Referer", "https://second.example.invalid/")));
+        org.json.JSONObject payload = new org.json.JSONObject().put("parse", 0).put("url", urls)
+                .put("subtitles", new org.json.JSONArray()
+                        .put(new org.json.JSONObject().put("url", "https://example.invalid/zh.srt")));
+        Cms.Episode resolved = MediaOptions.episode(site, original, payload);
+        org.json.JSONArray qualities = resolved.media.optJSONArray("qualities");
+        check(resolved.url.endsWith("original.mkv") && qualities != null && qualities.length() == 2,
+                "Hiker structured playback exposes both qualities");
+        check("first=1".equals(resolved.headers.get("Cookie"))
+                && "first=1".equals(qualities.getJSONObject(0).getJSONObject("headers").optString("Cookie"))
+                && !qualities.getJSONObject(1).getJSONObject("headers").has("Cookie")
+                && !resolved.media.has("header"), "Hiker initial and alternate headers remain isolated");
+        check(resolved.media.getJSONArray("subtitles").length() == 1,
+                "Hiker external subtitle reaches native player metadata");
     }
 
     private static void testHikerImportCompatibility() throws Exception {
