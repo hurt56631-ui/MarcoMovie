@@ -565,11 +565,11 @@ final class TvFeaturedLists {
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             title.setPadding(a.dp(2), a.dp(6), a.dp(2), 0);
             card.addView(title, new LinearLayout.LayoutParams(w, a.dp(24)));
-            TvV17PosterCard.configureLibraryCurve(a, card, index % cols, cols);
             TvV17PosterCard.focus(a, card, title, false);
+            TvV17PosterCard.applyLibraryCurve(a, wrap, index % cols, cols, false);
             card.setOnFocusChangeListener((v, focused) -> {
-                TvV17PosterCard.configureLibraryCurve(a, card, index % cols, cols);
                 TvV17PosterCard.focus(a, card, title, focused);
+                TvV17PosterCard.applyLibraryCurve(a, wrap, index % cols, cols, focused);
                 if (focused) {
                     bindArtwork(index);
                     if (nearEnd != null && index >= Math.max(0, cards.size() - 2 * cols))

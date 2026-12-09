@@ -134,15 +134,15 @@ public final class TvUxOptimizationChecks {
     }
 
     private static void testLibraryCurveGeometry() throws Exception {
-        check(TvV17PosterCard.libraryCurveAngle(true, 0, 7, false) == 28f
-                        && TvV17PosterCard.libraryCurveAngle(true, 6, 7, false) == -28f
+        check(TvV17PosterCard.libraryCurveAngle(true, 0, 7, false) == 12f
+                        && TvV17PosterCard.libraryCurveAngle(true, 6, 7, false) == -12f
                         && TvV17PosterCard.libraryCurveAngle(true, 3, 7, false) == 0f,
-                "Enhanced library curve has symmetric edges and a flat center");
+                "Shallow library curve has symmetric edges and a flat center");
         for (int columns = 2; columns <= 16; columns++) {
             for (int column = 0; column < columns; column++) {
                 float angle = TvV17PosterCard.libraryCurveAngle(true, column, columns, false);
                 float mirror = TvV17PosterCard.libraryCurveAngle(true, columns - 1 - column, columns, false);
-                check(Math.abs(angle) <= 28.001f && Math.abs(angle + mirror) < 0.001f,
+                check(Math.abs(angle) <= 12.001f && Math.abs(angle + mirror) < 0.001f,
                         "Library curve stays bounded and symmetric");
             }
         }
@@ -151,13 +151,6 @@ public final class TvUxOptimizationChecks {
                         && TvV17PosterCard.libraryCurveAngle(true, 0, 1, false) == 0f
                         && TvV17PosterCard.libraryCurveAngle(true, -1, 7, false) == 0f,
                 "Focused, disabled, single-column and invalid cards remain flat");
-        check(TvV17PosterCard.libraryCurveYaw(28f, 0f, false) == 28f
-                        && TvV17PosterCard.libraryCurveYaw(-28f, 0.5f, false) == -14f
-                        && TvV17PosterCard.libraryCurveYaw(28f, 1f, false) == 0f
-                        && TvV17PosterCard.libraryCurveYaw(28f, 0f, true) == 0f
-                        && TvV17PosterCard.libraryCurveYaw(28f, -1f, false) == 28f
-                        && TvV17PosterCard.libraryCurveYaw(28f, 2f, false) == 0f,
-                "Poster yaw follows the existing focus spring and clamps overshoot");
         check(!Arrays.asList(Prefs.KEYS).contains(Prefs.TV_LIBRARY_CURVE),
                 "Experimental curve remains a local display preference");
     }

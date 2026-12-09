@@ -4976,9 +4976,7 @@ final class HomeScreen {
         }
         card.addView(artWrap, new LinearLayout.LayoutParams(cardWPx, cardHPx));
         final int libraryColumn = (index - state.windowStart) % Math.max(1, COLUMNS);
-        if (libraryOnly) {
-            TvV17PosterCard.configureLibraryCurve(a, card, libraryColumn, COLUMNS);
-        }
+        if (libraryOnly) TvV17PosterCard.applyLibraryCurve(a, artWrap, libraryColumn, COLUMNS, false);
         if (libraryOnly && art instanceof AmbientPoster) {
             AmbientPoster tile = (AmbientPoster) art;
             tile.libraryPosterUrl = video.poster == null ? "" : video.poster.trim();
@@ -5009,10 +5007,9 @@ final class HomeScreen {
                         pendingCardPrefetch[0] = null;
                     }
                     if (a.isTvDevice()) {
-                        if (libraryOnly) {
-                            TvV17PosterCard.configureLibraryCurve(a, card, libraryColumn, COLUMNS);
-                        }
                         TvV17PosterCard.focus(a, card, title, f);
+                        if (libraryOnly)
+                            TvV17PosterCard.applyLibraryCurve(a, artWrap, libraryColumn, COLUMNS, f);
                     } else {
                         outline(card, f, 13, Color.TRANSPARENT);
                         title.setTextColor(f ? Color.WHITE : 0xffc8c8d0);
